@@ -4,7 +4,7 @@
 
 The same steps are on the website: [genx-tech.com/eql-loadout](https://genx-tech.com/eql-loadout).
 
-Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.1.0-<commit>.zip`. That zip is the program.
+Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.1.1-<commit>.zip`. That zip is the program.
 
 1. Download that zip.
 2. Extract it to a folder on your computer.
@@ -101,7 +101,7 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 ## Installing
 The program and the .NET runtime are in one file, `EqlLoadouts.exe`. Download the release zip, extract it to the location you want, and run `EqlLoadouts.exe`. Keep `LICENSE` in the same folder, because the splash screen opens it. The `evidence` folder holds the signing records for that release and is not needed to run the editor.
 
-Current version is 1.1.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
+Current version is 1.1.1. Signing and verifying a release are described in [signing/README.md](signing/README.md).
 
 ## Requirements to Build
 
@@ -135,7 +135,7 @@ From this folder, in PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 ```
 
-`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.1.0, so the folder is `artifacts\1.1.0`. It contains:
+`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.1.1, so the folder is `artifacts\1.1.1`. It contains:
 
 - `EqlLoadouts.exe`, the program and the .NET runtime in one file
 - `LICENSE`, which the splash screen opens
@@ -163,10 +163,10 @@ SHA256 LICENSE <hex>
 SHA256 CONTRIBUTOR_AGREEMENT.md <hex>
 ```
 
-The hex is uppercase. From the repository root, check the published 1.1.0 files:
+The hex is uppercase. From the repository root, check the published 1.1.1 files:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.1.0\Verify.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.1.1\Verify.ps1
 ```
 
 `Verify.ps1` hashes the exe and the two license files in its own folder. It compares each hash with `expected_hash.txt`. The script looks for that file beside itself first, then in parent folders. A match prints one line per file:
