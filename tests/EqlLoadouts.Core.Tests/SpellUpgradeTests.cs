@@ -253,6 +253,81 @@ public class SpellUpgradeTests
         Assert.Equal("101", SpellPresentation.Lines(heal, null, 50, 6).Single(line => line.Label == "Mana").Adjusted);
     }
 
+    [Fact]
+    public void Mana_per_second_uses_the_same_seconds_as_output()
+    {
+        var nuke = Nuke(2, "Bolt", 300, line: 1, resist: 2, shaman: 20, necro: 255, mana: 40);
+        Assert.Equal(40, SpellUpgrades.ManaPerSecond(nuke, 50, 0), 3);
+
+        var heal = Hot(74067, "Slugs Healing", 200, 42, string.Empty);
+        var seconds = 200d * SpellPresentation.Ticks(50, heal.DurationFormula, heal.Duration) / SpellUpgrades.PerSecond(heal, 50, 0);
+        Assert.Equal(180 / seconds, SpellUpgrades.ManaPerSecond(heal, 50, 0), 3);
+    }
+
+    [Fact]
+    public void Mana_per_second_falls_with_rank()
+    {
+        var nuke = Nuke(2, "Bolt", 300, line: 1, resist: 2, shaman: 20, necro: 255, mana: 100);
+
+        Assert.True(SpellUpgrades.ManaPerSecond(nuke, 50, 5) <= SpellUpgrades.ManaPerSecond(nuke, 50, 0));
+    }
+
+    [Fact]
+    public void The_score_divides_output_by_the_square_root_of_mana_per_second()
+    {
+        var nuke = Nuke(2, "Bolt", 300, line: 1, resist: 2, shaman: 20, necro: 255, mana: 100);
+
+        Assert.Equal(30, SpellUpgrades.Score(nuke, 50, 0), 3);
+    }
+
+    [Fact]
+    public void A_free_spell_is_scored_by_output_alone()
+    {
+        var free = Nuke(2, "Bolt", 300, line: 1, resist: 2, shaman: 20, necro: 255, mana: 0);
+
+        Assert.Equal(0, SpellUpgrades.ManaPerSecond(free, 50, 0));
+        Assert.Equal(SpellUpgrades.PerSecond(free, 50, 0), SpellUpgrades.Score(free, 50, 0), 3);
+    }
+
+    [Fact]
+    public void A_later_line_spell_that_costs_far_more_mana_is_not_an_upgrade()
+    {
+        var spirit = Nuke(525, "Drain Spirit", 314, line: 7, resist: 1, shaman: 255, necro: 39, mana: 10);
+        var soul = Nuke(447, "Drain Soul", 406, line: 7, resist: 1, shaman: 255, necro: 48, mana: 40);
+
+        Assert.Empty(SpellUpgrades.Find([spirit], [spirit, soul], [Necromancer], 50, _ => 0));
+
+        var cheaper = Nuke(447, "Drain Soul", 406, line: 7, resist: 1, shaman: 255, necro: 48, mana: 12);
+        Assert.Equal(447, Assert.Single(SpellUpgrades.Find([spirit], [spirit, cheaper], [Necromancer], 50, _ => 0)).Spell.Id);
+    }
+
+    [Fact]
+    public void A_similar_spell_with_the_same_damage_for_less_mana_is_an_upgrade()
+    {
+        var costly = Nuke(1, "Poison", 300, line: 1, resist: 4, shaman: 47, necro: 255, mana: 40);
+        var thrifty = Nuke(2, "Venom", 300, line: 2, resist: 4, shaman: 45, necro: 255, mana: 20);
+
+        Assert.Equal(2, Assert.Single(SpellUpgrades.Find([costly], [costly, thrifty], [Shaman], 50, _ => 0)).Spell.Id);
+        Assert.Empty(SpellUpgrades.Find([thrifty], [costly, thrifty], [Shaman], 50, _ => 0));
+    }
+
+    [Fact]
+    public void Rate_labels_spell_out_their_names_on_hover()
+    {
+        Assert.Equal("Damage per second", new SpellDetailLine("DPS", "1").LabelTip);
+        Assert.Equal("Healing per second", new SpellDetailLine("HPS", "1").LabelTip);
+        Assert.Equal("Mana per second", new SpellDetailLine("MPS", "1").LabelTip);
+        Assert.Null(new SpellDetailLine("Mana", "1").LabelTip);
+    }
+
+    [Fact]
+    public void Details_show_mps_for_damage_and_healing()
+    {
+        var nuke = Nuke(2, "Bolt", 300, line: 1, resist: 2, shaman: 20, necro: 255, mana: 40);
+
+        Assert.Equal("40", SpellPresentation.Lines(nuke, null, 50).Single(line => line.Label == "MPS").Value);
+    }
+
     private static SpellInfo Hot(int id, string name, int heal, int level, string extra)
     {
         var levels = Enumerable.Repeat((byte)255, 16).ToArray();
@@ -315,7 +390,7 @@ public class SpellUpgradeTests
             casting: new SpellCasting(10, 1000, 0, 0, 200, 0, 1, target, 0, 0, "1|0|-" + damage.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|0|100|0", 0));
     }
 
-    private static SpellInfo Nuke(int id, string name, int damage, int line, int resist, int shaman, int necro)
+    private static SpellInfo Nuke(int id, string name, int damage, int line, int resist, int shaman, int necro, int mana = 10)
     {
         var levels = Enumerable.Repeat((byte)255, 16).ToArray();
         levels[Shaman] = (byte)shaman;
@@ -326,7 +401,7 @@ public class SpellUpgradeTests
             levels,
             spellLineId: line,
             goodEffect: 0,
-            casting: new SpellCasting(10, 1000, 0, 0, 0, 0, resist, 1, 0, 0, "1|0|-" + damage.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|0|100|0", 0));
+            casting: new SpellCasting(mana, 1000, 0, 0, 0, 0, resist, 1, 0, 0, "1|0|-" + damage.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|0|100|0", 0));
     }
 
     private static byte[] Levels(int classIndex, int level)

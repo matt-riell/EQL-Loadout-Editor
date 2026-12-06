@@ -30,7 +30,9 @@
 #
 # After hash.txt is written, each generated hash is compared with expected_hash.txt
 # in the repository root. A mismatch prints a warning and the publish still finishes.
-# Replace expected_hash.txt when a new publish is the hash you want later builds to match.
+# Pass -UpdateExpectedHash to replace expected_hash.txt with the generated hashes once the
+# comparison has run, when a new publish is the hash you want later builds to match.
+# Without it, expected_hash.txt is never written. Signing and rebuild checks run without it.
 #
 # Tests run first, in Release. A failure stops the script before the previous publish
 # folder is removed.
@@ -42,7 +44,8 @@
 
 [CmdletBinding()]
 param(
-    [string] $Output
+    [string] $Output,
+    [switch] $UpdateExpectedHash
 )
 
 $ErrorActionPreference = 'Stop'
@@ -202,6 +205,12 @@ if (-not (Test-Path -LiteralPath $expectedHashFile)) {
     if (-not $hashMismatch) {
         Write-Host "Generated hashes match expected_hash.txt."
     }
+}
+
+if ($UpdateExpectedHash) {
+    # Same lines and encoding as hash.txt: ASCII, no BOM, CRLF, trailing CRLF.
+    [System.IO.File]::WriteAllText($expectedHashFile, $hashText, [System.Text.Encoding]::ASCII)
+    Write-Host "Updated $expectedHashFile with the generated hashes."
 }
 
 Write-Host "Published to $Output"

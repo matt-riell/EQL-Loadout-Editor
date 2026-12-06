@@ -4,13 +4,20 @@ namespace EqlLoadouts.Core.Loadouts;
 
 public sealed class SaveResult
 {
-    private SaveResult(bool success, bool hadChanges, string message, string? backupDirectory, IReadOnlyList<string> writtenFiles)
+    private SaveResult(
+        bool success,
+        bool hadChanges,
+        string message,
+        string? backupDirectory,
+        IReadOnlyList<string> writtenFiles,
+        IReadOnlyDictionary<string, DateTime>? writtenStamps = null)
     {
         Success = success;
         HadChanges = hadChanges;
         Message = message;
         BackupDirectory = backupDirectory;
         WrittenFiles = writtenFiles;
+        WrittenStamps = writtenStamps ?? new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
     }
 
     public bool Success { get; }
@@ -23,14 +30,27 @@ public sealed class SaveResult
 
     public IReadOnlyList<string> WrittenFiles { get; }
 
+    /// <summary>
+    /// The last-write time (UTC) each written file had when this save wrote it. It is read from the
+    /// temporary file before the move, so a later write by the game cannot be taken for this one.
+    /// </summary>
+    public IReadOnlyDictionary<string, DateTime> WrittenStamps { get; }
+
     public static SaveResult NoChanges()
         => new(true, false, "Nothing changed, so no files were written.", null, []);
 
-    public static SaveResult Failed(string message, string? backupDirectory = null, IReadOnlyList<string>? writtenFiles = null)
-        => new(false, true, message, backupDirectory, writtenFiles ?? []);
+    public static SaveResult Failed(
+        string message,
+        string? backupDirectory = null,
+        IReadOnlyList<string>? writtenFiles = null,
+        IReadOnlyDictionary<string, DateTime>? writtenStamps = null)
+        => new(false, true, message, backupDirectory, writtenFiles ?? [], writtenStamps);
 
-    public static SaveResult Succeeded(string backupDirectory, IReadOnlyList<string> writtenFiles)
-        => new(true, true, $"Saved {writtenFiles.Count} file(s). Backup: {backupDirectory}", backupDirectory, writtenFiles);
+    public static SaveResult Succeeded(
+        string backupDirectory,
+        IReadOnlyList<string> writtenFiles,
+        IReadOnlyDictionary<string, DateTime>? writtenStamps = null)
+        => new(true, true, $"Saved {writtenFiles.Count} file(s). Backup: {backupDirectory}", backupDirectory, writtenFiles, writtenStamps);
 
     public static SaveResult Copied(string backupDirectory, IReadOnlyList<string> writtenFiles)
         => new(true, true, $"Copied {writtenFiles.Count} file(s) to {backupDirectory}. Live game files were not changed.", backupDirectory, writtenFiles);
@@ -129,11 +149,12 @@ public static class GameFileSaver
         }
 
         var written = new List<string>();
+        var stamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var write in writes)
             {
-                WriteAtomically(write);
+                stamps[write.Path] = WriteAtomically(write);
                 written.Add(write.Path);
             }
         }
@@ -142,10 +163,11 @@ public static class GameFileSaver
             return SaveResult.Failed(
                 $"The backup is in {backupFolder}. Writing stopped after {written.Count} file(s). {ex.Message}",
                 backupFolder,
-                written);
+                written,
+                stamps);
         }
 
-        return SaveResult.Succeeded(backupFolder, written);
+        return SaveResult.Succeeded(backupFolder, written, stamps);
     }
 
     public static SaveResult WriteCopies(string gameDirectory, IReadOnlyList<StoredBackup> copies, DateTimeOffset timestamp)
@@ -259,6 +281,57 @@ public static class GameFileSaver
 
         timestamp = latest.Value;
         return true;
+    }
+
+    /// <summary>How long full backups are kept. A full backup is made each time the editor starts.</summary>
+    public static readonly TimeSpan FullBackupRetention = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Deletes full backups older than <paramref name="keep"/>. The newest full backup is always kept, however old,
+    /// and only folders named with a backup stamp are touched. Returns the number of folders deleted.
+    /// </summary>
+    public static int PruneFullBackups(string? gameDirectory, DateTimeOffset now, TimeSpan keep)
+    {
+        if (string.IsNullOrWhiteSpace(gameDirectory))
+        {
+            return 0;
+        }
+
+        var root = Path.Combine(gameDirectory, BackupRootName, FullFolderName);
+        if (!Directory.Exists(root))
+        {
+            return 0;
+        }
+
+        var stamped = new List<(string Folder, DateTimeOffset Stamp)>();
+        foreach (var folder in Directory.EnumerateDirectories(root))
+        {
+            if (TryParseBackupStamp(Path.GetFileName(folder), out var stamp))
+            {
+                stamped.Add((folder, stamp));
+            }
+        }
+
+        var deleted = 0;
+        foreach (var (folder, stamp) in stamped.OrderByDescending(item => item.Stamp).Skip(1))
+        {
+            if (now - stamp <= keep)
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A folder that is open elsewhere is left for the next run.
+            }
+        }
+
+        return deleted;
     }
 
     private static bool TryParseBackupStamp(string name, out DateTimeOffset timestamp)
@@ -483,13 +556,16 @@ public static class GameFileSaver
         }
     }
 
-    private static void WriteAtomically(PendingFileWrite write)
+    /// <returns>The file's last-write time (UTC) as written. A same-volume move keeps the temporary file's time.</returns>
+    private static DateTime WriteAtomically(PendingFileWrite write)
     {
         var temp = write.Path + ".eql-tmp";
         try
         {
             File.WriteAllText(temp, write.NewText, write.Encoding);
+            var stamp = File.GetLastWriteTimeUtc(temp);
             File.Move(temp, write.Path, overwrite: true);
+            return stamp;
         }
         finally
         {

@@ -11,15 +11,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <!-- Visual Studio fills * from the clock: build is days since 2000-01-01, revision is half-seconds since midnight.
-       Publish stays deterministic and keeps 1.0.0 so two publishes of the same sources match. -->
+       Publish stays deterministic and uses the fixed Version above so two publishes of the same sources match. -->
   <PropertyGroup Condition="'$(EqlSingleFilePublish)' != 'true'">
     <Deterministic>false</Deterministic>
-    <AssemblyVersion>1.0.*</AssemblyVersion>
+    <AssemblyVersion>1.1.*</AssemblyVersion>
     <NoWarn>$(NoWarn);CS7035</NoWarn>
   </PropertyGroup>
 

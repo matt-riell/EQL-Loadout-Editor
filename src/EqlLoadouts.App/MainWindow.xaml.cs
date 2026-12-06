@@ -41,12 +41,23 @@ public partial class MainWindow : Window
         _viewModel.ConfirmCharacterLevel = ConfirmCharacterLevel;
         _viewModel.OptionsChanged += SyncCombos;
         _viewModel.SectionSelectionChanged += SyncSection;
+        _viewModel.CampSaveFinished += OnCampSaveFinished;
         DataContext = _viewModel;
         InitializeComponent();
         Canvas.ItemIcon = _viewModel.ItemIcon;
         Canvas.SpellIcon = _viewModel.SpellIcon;
         Canvas.BookIcon = _viewModel.BookIcon;
         Canvas.SpellBookCommandChosen += (_, args) => OnSpellBookCommand(args);
+        // The layout takes keyboard focus when clicked, so the arrow keys move the selected windows.
+        Canvas.Focusable = true;
+        Canvas.FocusVisualStyle = null;
+        Canvas.PreviewMouseDown += (_, _) =>
+        {
+            if (!Canvas.IsKeyboardFocusWithin)
+            {
+                Canvas.Focus();
+            }
+        };
         StateChanged += (_, _) => SaveEditorWindow();
         MoreGroupsList.ItemsSource = _overflowGroups;
         SourceSocialScroll.ScrollChanged += (_, _) => UpdateSocialLinkLine();
@@ -60,6 +71,7 @@ public partial class MainWindow : Window
             SyncCombos();
             SyncSection();
             _viewModel.StartSpellPowerScan();
+            _ = _viewModel.CheckForUpdatesAsync();
             Dispatcher.BeginInvoke(() =>
             {
                 PromptForGameFolder();
@@ -84,7 +96,7 @@ public partial class MainWindow : Window
                 "Unsaved changes",
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Warning);
-            if (choice == MessageBoxResult.Cancel || (choice == MessageBoxResult.Yes && !SaveCore()))
+            if (choice == MessageBoxResult.Cancel || (choice == MessageBoxResult.Yes && !SaveCore(allowWaitForCamp: false)))
             {
                 e.Cancel = true;
             }
@@ -830,6 +842,89 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpgradeAll_Click(object sender, RoutedEventArgs e)
+    {
+        CommitFocusedField();
+        _viewModel.UpgradeAllGems();
+    }
+
+    private void DuplicateSpellSet_Click(object sender, RoutedEventArgs e)
+    {
+        CommitFocusedField();
+        if (_viewModel.SelectedSpellSet is not { } set)
+        {
+            return;
+        }
+
+        var initial = set.Name.Length > 0 ? set.Name + " copy" : string.Empty;
+        if (initial.Length > 40)
+        {
+            initial = initial[..40];
+        }
+
+        if (AskSpellSetName(initial, "Duplicate Set") is { } name
+            && _viewModel.DuplicateSelectedSpellSet(name)
+            && _viewModel.SelectedSpellSet is { } copy)
+        {
+            SpellSetsGrid.ScrollIntoView(copy);
+        }
+    }
+
+    private void CopySpellSetToDestination_Click(object sender, RoutedEventArgs e)
+    {
+        CommitFocusedField();
+        _viewModel.CopySelectedSpellSetToDestination();
+    }
+
+    private void RefreshGameFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.GameRefreshDiscardsEdits)
+        {
+            var answer = MessageBox.Show(
+                this,
+                "Refreshing loads the game's files. Unsaved edits on those files are discarded, and this screen is rebuilt from them.",
+                "Refresh",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.OK)
+            {
+                return;
+            }
+        }
+
+        _viewModel.RefreshGameFiles();
+    }
+
+    private void RestoreSpellOverwrite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SpellOverwriteNotice notice })
+        {
+            return;
+        }
+
+        var dialog = new RestoreSpellSetWindow(notice.Text, _viewModel.DescribeGameState()) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var result = _viewModel.RestoreSpellOverwrite(notice);
+        if (!result.Success)
+        {
+            MessageBox.Show(this, result.Message, "Restore spell set", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void KeepSpellOverwrite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SpellOverwriteNotice notice })
+        {
+            return;
+        }
+
+        _viewModel.KeepSpellOverwrite(notice);
+    }
+
     private void OnSpellBookCommand(SpellBookCommandEventArgs args)
     {
         switch (args.Command)
@@ -1529,6 +1624,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (TryNudgeLayout(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) || !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             return;
@@ -1564,6 +1665,30 @@ public partial class MainWindow : Window
             _viewModel.Redo();
             e.Handled = true;
         }
+    }
+
+    /// <summary>Arrow keys move the selected windows 1 pixel while the layout has focus. Shift moves one grid step.</summary>
+    private bool TryNudgeLayout(KeyEventArgs e)
+    {
+        if (!Canvas.IsKeyboardFocusWithin || (Keyboard.Modifiers & ~ModifierKeys.Shift) != ModifierKeys.None)
+        {
+            return false;
+        }
+
+        var (dx, dy) = e.Key switch
+        {
+            Key.Left => (-1, 0),
+            Key.Right => (1, 0),
+            Key.Up => (0, -1),
+            Key.Down => (0, 1),
+            _ => (0, 0),
+        };
+        if (dx == 0 && dy == 0)
+        {
+            return false;
+        }
+
+        return _viewModel.NudgeSelection(dx, dy, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
     }
 
     private void Canvas_FullScreenToggled(object? sender, EventArgs e) => ToggleFullScreen();
@@ -2225,7 +2350,7 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private bool SaveCore()
+    private bool SaveCore(bool allowWaitForCamp = true)
     {
         CommitFocusedField();
         if (!_viewModel.CanSave)
@@ -2233,9 +2358,12 @@ public partial class MainWindow : Window
             return true;
         }
 
-        if (_viewModel.ShowSaveCharacterSelectWarning)
+        // The reminder is only needed when the game may write its files: at character select
+        // or with the game closed, saving is safe.
+        var waitForCamp = false;
+        if (_viewModel.ShowSaveCharacterSelectWarning && _viewModel.GameMayWriteFiles)
         {
-            var warning = new SaveWarningWindow { Owner = this };
+            var warning = new SaveWarningWindow(allowWaitForCamp && _viewModel.CanSaveWhenCamped) { Owner = this };
             if (warning.ShowDialog() != true)
             {
                 return false;
@@ -2245,6 +2373,8 @@ public partial class MainWindow : Window
             {
                 _viewModel.ShowSaveCharacterSelectWarning = false;
             }
+
+            waitForCamp = warning.WaitForCamp;
         }
 
         var prompt = _viewModel.DescribeSave();
@@ -2297,6 +2427,26 @@ public partial class MainWindow : Window
             }
         }
 
+        if (_viewModel.GameUpdateWaiting)
+        {
+            var saveAnyway = MessageBox.Show(
+                this,
+                _viewModel.GameUpdateSaveWarning,
+                "Save",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (saveAnyway != MessageBoxResult.Yes)
+            {
+                return false;
+            }
+        }
+
+        if (waitForCamp)
+        {
+            _viewModel.QueueSaveWhenCamped(dialog.SaveWindows, dialog.SaveCharacter, dialog.CharacterMode);
+            return true;
+        }
+
         var result = _viewModel.SaveChanges(dialog.SaveWindows, dialog.SaveCharacter, dialog.CharacterMode);
         if (!result.Success)
         {
@@ -2305,6 +2455,46 @@ public partial class MainWindow : Window
         }
 
         return true;
+    }
+
+    private void OnCampSaveFinished(SaveResult result)
+    {
+        if (!result.Success)
+        {
+            MessageBox.Show(this, result.Message, "Save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        // The game is in front while the player camps, so the taskbar button flashes to say the save ran.
+        WindowFlash.Flash(this);
+    }
+
+    private void OpenGameCharacter_Click(object sender, RoutedEventArgs e)
+    {
+        CommitFocusedField();
+        _viewModel.OpenGameCharacter();
+    }
+
+    private void NewerRelease_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(MainViewModel.ReleasesPage) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show(this, $"Could not open {MainViewModel.ReleasesPage}. {ex.Message}", "Update", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private void LayoutIssues_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SelectLayoutIssueWindows();
+    }
+
+    private void CancelCampSave_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.CancelSaveWhenCamped();
     }
 }
 

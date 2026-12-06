@@ -250,6 +250,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _externalReload = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _logTail = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly HashSet<string> _pendingGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _heldGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    // Held files the user chose to load with Refresh. Only these skip the hold while their reload retries.
+    private readonly HashSet<string> _acceptedGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    // While updates are held, checks whether the character has left the world (character select or exit)
+    // so held updates can load and the banner and save prompt stay accurate.
+    private readonly DispatcherTimer _gameStateCheck = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _gameLeftWorldWithUpdates;
+    private bool _leftWorldRefreshTried;
+    private bool _gameUpdatePending;
     private readonly HashSet<string> _dirtyLogs = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _logsReading = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _suppressedWrites = new(StringComparer.OrdinalIgnoreCase);
@@ -340,6 +349,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SpellCatalog? _spellCatalog;
     private readonly Dictionary<string, Dictionary<string, int>> _powerCache = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, int> _spellPowers = new(StringComparer.OrdinalIgnoreCase);
+    private SpellbookExport? _spellbook;
     private CancellationTokenSource? _powerScan;
     private bool _powerScanReady;
     private bool _spellPowerScanning;
@@ -413,6 +423,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ApplyExternalChanges();
         };
         _logTail.Tick += (_, _) => ReadDirtyLogs();
+        _gameStateCheck.Tick += (_, _) => CheckGameLeftWorld();
+        StartGameStatePoll();
         foreach (var scan in _store.LogScans())
         {
             _whoScans[scan.Path] = scan;
@@ -422,8 +434,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _gameDirectory = store.Current.GameDirectory;
         }
 
+        // A first run, or a folder the game was moved out of, looks for the game before asking.
+        string? foundFolder = null;
+        if (!GameFolderLocator.IsGameFolder(_gameDirectory) && GameFolderSearch.Find() is { } found)
+        {
+            foundFolder = found;
+            _gameDirectory = found;
+            _store.Current.GameDirectory = found;
+            _store.Save();
+        }
+
         ThemeManager.ThemeChanged += (_, _) => RefreshSocialCaptions();
         Discover();
+        if (foundFolder is not null)
+        {
+            Status = $"Found the EverQuest Legends folder at {foundFolder}. " + Status;
+        }
+
         LoadSpellIconSelection();
         if (SpellClassChoices.Count == 0)
         {
@@ -1624,6 +1651,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set => SetStackSpacingText(value, _store.Current.VerticalStackSpacing, _store.SetVerticalStackSpacing);
     }
 
+    /// <summary>How much better, in percent, a spell must be before Spell Upgrade offers it.</summary>
+    public int UpgradeMinimumGainPercent => _store.UpgradeMinimumGainPercent;
+
+    public string UpgradeMinimumGainText
+    {
+        get => UpgradeMinimumGainPercent.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            var text = (value ?? string.Empty).Trim().TrimEnd('%').Trim();
+            if ((int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed)
+                    || int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+                && Math.Clamp(parsed, 0, AppSettingsStore.MaxUpgradeMinimumGainPercent) != UpgradeMinimumGainPercent)
+            {
+                _store.SetUpgradeMinimumGainPercent(parsed);
+                QueueGemUpgrades();
+            }
+
+            Raise(nameof(UpgradeMinimumGainPercent));
+            Raise(nameof(UpgradeMinimumGainText));
+        }
+    }
+
     public string SectionFilter
     {
         get => _sectionFilter;
@@ -1815,7 +1864,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public int LayoutVersion
     {
         get => _layoutVersion;
-        private set => SetProperty(ref _layoutVersion, value);
+        private set
+        {
+            if (SetProperty(ref _layoutVersion, value))
+            {
+                UpdateLayoutIssues();
+            }
+        }
     }
 
     public bool ShowMissing
@@ -1841,6 +1896,53 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get => _showSpells;
         private set => SetProperty(ref _showSpells, value);
     }
+
+    /// <summary>The game wrote files while the editor was open. The screen stays put until the user refreshes.</summary>
+    public bool GameUpdatePending
+    {
+        get => _gameUpdatePending;
+        private set => SetProperty(ref _gameUpdatePending, value);
+    }
+
+    /// <summary>A loadout file the game wrote is still waiting. Saving replaces the game's copy of the sections being saved.</summary>
+    public bool GameUpdateWaiting
+        => _heldGameChanges.Any(path => GameFolderWatch.Classify(GameDirectory, path) == WatchedGameFile.LoadoutIni);
+
+    /// <summary>Refreshing will reload a loadout file and clear unsaved edits.</summary>
+    public bool GameRefreshDiscardsEdits
+        => HasUnsavedChanges
+            && _heldGameChanges.Any(path => GameFolderWatch.Classify(GameDirectory, path) == WatchedGameFile.LoadoutIni);
+
+    public string GameUpdateWarning => _gameLeftWorldWithUpdates ? GameLeftWorldWarningText : GameUpdateWarningText;
+
+    public string GameUpdateSaveWarning => _gameLeftWorldWithUpdates ? GameLeftWorldSaveWarningText : GameUpdateSaveWarningText;
+
+    public const string GameUpdateWarningText =
+        "EverQuest is running and has updated the game files. Refresh to load them. If you do not refresh, any changes the game makes will be lost when your changes are saved.";
+
+    public const string GameLeftWorldWarningText =
+        "EverQuest is at character select or has closed, and it updated the game files. Refresh to load them. If you do not refresh, the changes the game made will be lost when your changes are saved.";
+
+    public const string GameUpdateSaveWarningText =
+        "EverQuest is running and has updated the game files. Saving now discards the changes the game has made.\n\nChoose Yes to save your changes anyway. Choose No to go back, then Refresh to load the game's data.";
+
+    public const string GameLeftWorldSaveWarningText =
+        "EverQuest is at character select or has closed, and it updated the game files. Saving now discards the changes the game made.\n\nChoose Yes to save your changes anyway. Choose No to go back, then Refresh to load the game's data.";
+
+    /// <summary>
+    /// The game may write its files now: a character is in the world, or the state cannot be read.
+    /// False at character select and when the game is closed.
+    /// </summary>
+    public bool GameMayWriteFiles => GameEditReload.Defer(CurrentGameState());
+
+    /// <summary>One line for the restore prompt about where the game is.</summary>
+    public string DescribeGameState() => CurrentGameState() switch
+    {
+        GameState.NotRunning => "EverQuest is not running.",
+        GameState.CharacterSelect => "EverQuest is at the character select screen.",
+        GameState.InWorld => "EverQuest shows a character in the world. Camp to the character select screen first, or the game will overwrite this set again.",
+        _ => "EverQuest is running, but the editor cannot tell whether a character is in the world. Be at the character select screen first.",
+    };
 
     /// <summary>The layout tab stays available from macros and spell loadouts so the window layout can be opened again.</summary>
     public bool ShowLayout
@@ -1932,6 +2034,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             Raise(nameof(CanDeleteSpellSet));
+            RaiseSpellSetTools();
             if (value is not null && _selectedSuggestion is not null)
             {
                 _selectedSuggestion = null;
@@ -3880,7 +3983,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     batch.Select(item => item.Write).ToList(),
                     DateTimeOffset.Now,
                     keepModifiedCopies: IsDebugBuild && _store.Current.SaveModifiedCopies);
-                RememberOwnStamps(last.WrittenFiles);
+                RememberOwnStamps(last);
                 if (!last.Success)
                 {
                     break;
@@ -3910,7 +4013,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             finally
             {
-                ReleaseOwnWrites(batch.Select(item => item.Write));
+                ReleaseOwnWrites(batch.Select(item => item.Write), last);
             }
         }
 
@@ -3923,8 +4026,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Status = string.Create(CultureInfo.InvariantCulture, $"Saved {written} file(s). Backup: {last.BackupDirectory}")
             + (checkedSets.Count > 0 ? " " + string.Join(" ", checkedSets) : string.Empty)
-            + (System.Diagnostics.Process.GetProcessesByName("eqgame").Length > 0
-                ? " EverQuest is running and can overwrite these files when it exits."
+            + (GameMayWriteFiles
+                ? " EverQuest may be in the world and can overwrite these files when you camp or exit."
                 : string.Empty);
         if (reloadSocials)
         {
@@ -3964,8 +4067,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return SaveResult.Failed(Status);
         }
 
-        var result = GameFileSaver.WriteCopies(GameDirectory, copies, DateTimeOffset.Now);
+        var now = DateTimeOffset.Now;
+        var result = GameFileSaver.WriteCopies(GameDirectory, copies, now);
         Status = result.Message;
+        if (result.Success)
+        {
+            var pruned = GameFileSaver.PruneFullBackups(GameDirectory, now, GameFileSaver.FullBackupRetention);
+            if (pruned > 0)
+            {
+                Status += string.Create(
+                    CultureInfo.InvariantCulture,
+                    $" Removed {pruned} full backup(s) older than {GameFileSaver.FullBackupRetention.Days} days.");
+            }
+        }
+
         return result;
     }
 
@@ -3985,11 +4100,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var path in result.WrittenFiles)
         {
             _fileStamps.Remove(path);
+            _heldGameChanges.Remove(path);
             if (TryReloadLoadout(path) == ExternalRead.Reloaded)
             {
                 reloaded.Add(path);
             }
         }
+
+        UpdateGameUpdatePending();
 
         if (reloaded.Count > 0)
         {
@@ -3999,8 +4117,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         Status = result.Message
-            + (System.Diagnostics.Process.GetProcessesByName("eqgame").Length > 0
-                ? " EverQuest is running and can overwrite these files when it exits."
+            + (GameMayWriteFiles
+                ? " EverQuest may be in the world and can overwrite these files when you camp or exit."
                 : string.Empty);
         return result;
     }
@@ -4023,7 +4141,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var path = item.File.Path;
         var origin = _baselines.TryGetValue(path, out var recorded) ? recorded : item.File.OriginalText;
-        var after = item.Write.NewText;
+        DropResolvedSpellOverwrites(path, item.Write.NewText);
+        var after = KeptSpellLoadouts(item.File, item.Write.NewText);
         for (var index = 0; index < _undo.Count; index++)
         {
             _undo[index] = RebaseState(_undo[index], path, origin, after);
@@ -4040,6 +4159,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _undo[^1] = ReplaceFileText(_undo[^1], path, item.File.Document.Write());
         }
+    }
+
+    /// <summary>
+    /// A save reads the game's file and overlays the sections the editor changed.
+    /// Spell sets the user has not refreshed stay on screen, and the saved baseline keeps them too,
+    /// so the next open of this screen does not silently show the game's copy.
+    /// </summary>
+    private string KeptSpellLoadouts(LoadedIniFile file, string written)
+    {
+        if (!_heldGameChanges.Contains(file.Path) || file.Document.Find("SpellLoadouts") is not { } shown)
+        {
+            return written;
+        }
+
+        var kept = IniDocument.Parse(written);
+        var onDisk = kept.Find("SpellLoadouts");
+        if (onDisk is not null && SectionSave.SameEntries(onDisk, shown))
+        {
+            if (_heldGameChanges.Remove(file.Path))
+            {
+                UpdateGameUpdatePending();
+            }
+
+            return written;
+        }
+
+        kept.ReplaceSection(shown);
+        _fileStamps.Remove(file.Path);
+        _heldGameChanges.Add(file.Path);
+        UpdateGameUpdatePending();
+        return kept.Write();
     }
 
     private static EditState RebaseState(EditState state, string path, string origin, string after)
@@ -4267,6 +4417,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void Discover()
     {
+        DropCampSave();
         ApplyClientResolution();
         WatchInventoryExports();
         WatchGameFiles();
@@ -4406,6 +4557,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplySelection(Action change)
     {
+        DropCampSave();
         _selectionDepth++;
         try
         {
@@ -4430,6 +4582,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(SelectedDestinationLoadout));
         Raise(nameof(DestinationLoadoutsEnabled));
         Raise(nameof(CanSaveLoadoutCopies));
+        Raise(nameof(CanOpenGameCharacter));
+        RaiseSpellSetTools();
         OptionsChanged?.Invoke();
     }
 
@@ -4673,6 +4827,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
             };
+            watcher.Filters.Add("*-Spellbook.txt");
             FileSystemEventHandler changed = (_, _) => _inventoryReload.Dispatcher.BeginInvoke(() =>
             {
                 _inventoryReload.Stop();
@@ -4681,6 +4836,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Created += changed;
             watcher.Changed += changed;
             watcher.Renamed += (sender, args) => changed(sender, args);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _inventoryWatcher = watcher;
         }
@@ -4701,6 +4857,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _inventoryReload.Stop();
         _externalReload.Stop();
         _logTail.Stop();
+        _gameStateCheck.Stop();
+        _gameStatePoll.Stop();
         _inventoryWatcher?.Dispose();
         _gameWatcher?.Dispose();
         _logWatcher?.Dispose();
@@ -4714,6 +4872,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _externalReload.Stop();
         _logTail.Stop();
         _pendingGameChanges.Clear();
+        ClearHeldGameChanges();
         _dirtyLogs.Clear();
         _externalRetries = 0;
         _gameWatcher?.Dispose();
@@ -4725,6 +4884,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        StartGameWatcher();
+        WatchLogs();
+    }
+
+    private void StartGameWatcher()
+    {
+        _gameWatcher?.Dispose();
+        _gameWatcher = null;
         try
         {
             var watcher = new FileSystemWatcher(GameDirectory)
@@ -4736,6 +4903,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Changed += OnGamePathChanged;
             watcher.Created += OnGamePathChanged;
             watcher.Renamed += (_, args) => QueueGameChange(args.FullPath);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _gameWatcher = watcher;
         }
@@ -4743,8 +4911,64 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _gameWatcher = null;
         }
+    }
 
-        WatchLogs();
+    /// <summary>
+    /// A watcher raises Error when its buffer overflows or its folder goes away. Events may have been lost,
+    /// and after some errors it stops reporting, so it is started again and the loaded files are checked directly.
+    /// </summary>
+    private void OnWatcherError(object sender, ErrorEventArgs args)
+    {
+        var dispatcher = _externalReload.Dispatcher;
+        if (_disposed || dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        dispatcher.BeginInvoke(() => RecoverWatcher(sender));
+    }
+
+    private void RecoverWatcher(object sender)
+    {
+        if (_disposed || !Directory.Exists(GameDirectory))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, _gameWatcher))
+        {
+            StartGameWatcher();
+        }
+        else if (ReferenceEquals(sender, _logWatcher))
+        {
+            WatchLogs();
+        }
+        else if (ReferenceEquals(sender, _inventoryWatcher))
+        {
+            WatchInventoryExports();
+            _inventoryReload.Stop();
+            _inventoryReload.Start();
+            return;
+        }
+        else
+        {
+            // A watcher that was already replaced.
+            return;
+        }
+
+        foreach (var path in _files.Keys.ToList())
+        {
+            if (DiskNewerThanEditor(path))
+            {
+                NoteGameChange(path);
+            }
+        }
+
+        NoteGameChange(Path.Combine(GameDirectory, GameFolderWatch.ClientFileName));
+        if (ActiveWhoLogPath() is { } log && File.Exists(log))
+        {
+            MarkLogDirty(log);
+        }
     }
 
     private void WatchLogs()
@@ -4773,6 +4997,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Changed += OnGamePathChanged;
             watcher.Created += OnGamePathChanged;
             watcher.Renamed += (_, args) => QueueGameChange(args.FullPath);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _logWatcher = watcher;
         }
@@ -4898,6 +5123,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var paths = _pendingGameChanges.ToList();
         _pendingGameChanges.Clear();
+        DeferEditorReload(paths);
         var retry = new List<string>();
         var loadouts = new List<string>();
         var spells = false;
@@ -4906,6 +5132,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var sharedBagsChanged = false;
         foreach (var path in paths)
         {
+            _heldGameChanges.Remove(path);
             if (_suppressedWrites.Contains(path))
             {
                 continue;
@@ -5035,7 +5262,198 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // A file the user asked to load that still could not be read goes back to waiting for Refresh.
+        foreach (var path in retry)
+        {
+            if (_acceptedGameChanges.Contains(path))
+            {
+                _heldGameChanges.Add(path);
+            }
+        }
+
         _externalRetries = 0;
+        _acceptedGameChanges.Clear();
+        UpdateGameUpdatePending();
+    }
+
+    /// <summary>Loads the game's file updates after the user asks for them, then rebuilds the open screen.</summary>
+    public void RefreshGameFiles()
+    {
+        if (_heldGameChanges.Count == 0)
+        {
+            UpdateGameUpdatePending();
+            return;
+        }
+
+        foreach (var path in _heldGameChanges)
+        {
+            _acceptedGameChanges.Add(path);
+            _pendingGameChanges.Add(path);
+        }
+
+        _heldGameChanges.Clear();
+        ApplyExternalChanges();
+    }
+
+    private void DeferEditorReload(List<string> paths)
+    {
+        if (!GameEditReload.Defer(CurrentGameState()))
+        {
+            return;
+        }
+
+        var held = false;
+        for (var index = paths.Count - 1; index >= 0; index--)
+        {
+            // Files the user chose to load go ahead, even when the game writes them again during a retry.
+            // Any other file the game writes in that time is held as usual.
+            if (_acceptedGameChanges.Contains(paths[index]) || !QueuedChangeResetsEditor(paths[index]))
+            {
+                continue;
+            }
+
+            held = true;
+
+            _heldGameChanges.Add(paths[index]);
+            NoteSpellOverwrite(paths[index]);
+            paths.RemoveAt(index);
+        }
+
+        if (held)
+        {
+            // The game wrote again from the world: the banner says so, and leaving the world may refresh once more.
+            _leftWorldRefreshTried = false;
+            SetGameLeftWorld(false);
+        }
+
+        UpdateGameUpdatePending();
+    }
+
+    private bool QueuedChangeResetsEditor(string path)
+    {
+        var kind = GameFolderWatch.Classify(GameDirectory, path);
+        if (kind == WatchedGameFile.ClientSettings)
+        {
+            return ResolutionOnDiskDiffers();
+        }
+
+        var loaded = kind == WatchedGameFile.LoadoutIni ? MatchLoadedPath(path) : null;
+        if (loaded is not null && !DiskNewerThanEditor(loaded))
+        {
+            return false;
+        }
+
+        var sharedUi = kind == WatchedGameFile.LoadoutIni
+            && loaded is null
+            && Path.GetFileName(path).StartsWith("UI_", StringComparison.Ordinal);
+        return GameEditReload.ResetsEditor(
+            kind,
+            loaded is not null,
+            sharedUi,
+            _spellCatalog is not null,
+            _abilityCatalog is not null);
+    }
+
+    private bool ResolutionOnDiskDiffers()
+    {
+        if (!ClientResolution.TryRead(GameDirectory, out var width, out var height))
+        {
+            return false;
+        }
+
+        return !_resolutionFromGame || width != ScreenWidth || height != ScreenHeight;
+    }
+
+    private bool DiskNewerThanEditor(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return true;
+            }
+
+            var stamp = File.GetLastWriteTimeUtc(path);
+            return !_fileStamps.TryGetValue(path, out var known) || known != stamp;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private void UpdateGameUpdatePending()
+    {
+        GameUpdatePending = _heldGameChanges.Count > 0;
+        if (GameUpdatePending)
+        {
+            if (!_disposed && !_gameStateCheck.IsEnabled)
+            {
+                _gameStateCheck.Start();
+            }
+
+            return;
+        }
+
+        // _leftWorldRefreshTried is left alone: a refresh whose file still cannot be read puts it back on hold,
+        // and resetting here would refresh again on every tick. It resets when a character is seen in the world.
+        _gameStateCheck.Stop();
+        SetGameLeftWorld(false);
+    }
+
+    /// <summary>
+    /// The game writes its files while camping or closing, so those writes are held like any other.
+    /// Once it is at character select or has exited, held updates load on their own when that
+    /// discards no edits. Otherwise the banner and save prompt say the character has left the world.
+    /// </summary>
+    private void CheckGameLeftWorld()
+    {
+        if (_disposed || _heldGameChanges.Count == 0)
+        {
+            _gameStateCheck.Stop();
+            return;
+        }
+
+        if (GameEditReload.Defer(CurrentGameState()))
+        {
+            _leftWorldRefreshTried = false;
+            SetGameLeftWorld(false);
+            return;
+        }
+
+        if (!_leftWorldRefreshTried && !GameRefreshDiscardsEdits)
+        {
+            // Once each time the character leaves the world, so a file that still cannot be read is not retried every tick.
+            _leftWorldRefreshTried = true;
+            RefreshGameFiles();
+            if (_heldGameChanges.Count == 0)
+            {
+                return;
+            }
+        }
+
+        SetGameLeftWorld(true);
+    }
+
+    private void SetGameLeftWorld(bool leftWorld)
+    {
+        if (_gameLeftWorldWithUpdates == leftWorld)
+        {
+            return;
+        }
+
+        _gameLeftWorldWithUpdates = leftWorld;
+        Raise(nameof(GameUpdateWarning));
+        Raise(nameof(GameUpdateSaveWarning));
+    }
+
+    private void ClearHeldGameChanges()
+    {
+        _heldGameChanges.Clear();
+        _acceptedGameChanges.Clear();
+        _leftWorldRefreshTried = false;
+        UpdateGameUpdatePending();
+        ClearSpellOverwrites();
     }
 
     private string? MatchLoadedPath(string changedPath)
@@ -5173,37 +5591,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ReleaseOwnWrites(IEnumerable<PendingFileWrite> writes)
+    /// <summary>
+    /// Ends suppression for these writes. The stamps come from the save itself, never from the file afterwards:
+    /// the game can write between the save's move and a later read, and that write must not count as the editor's.
+    /// </summary>
+    private void ReleaseOwnWrites(IEnumerable<PendingFileWrite> writes, SaveResult? result)
     {
         foreach (var write in writes)
         {
             _suppressedWrites.Remove(write.Path);
-            try
+            if (result is not null && result.WrittenStamps.TryGetValue(write.Path, out var stamp))
             {
-                if (File.Exists(write.Path))
-                {
-                    _ownWriteStamps[write.Path] = File.GetLastWriteTimeUtc(write.Path);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+                _ownWriteStamps[write.Path] = stamp;
             }
         }
     }
 
-    private void RememberOwnStamps(IReadOnlyList<string> paths)
+    private void RememberOwnStamps(SaveResult result)
     {
-        foreach (var path in paths)
+        foreach (var path in result.WrittenFiles)
         {
-            try
+            if (result.WrittenStamps.TryGetValue(path, out var stamp))
             {
-                if (File.Exists(path))
-                {
-                    _fileStamps[path] = File.GetLastWriteTimeUtc(path);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+                _fileStamps[path] = stamp;
             }
         }
     }
@@ -5232,6 +5642,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var viewed = ViewedLoadout;
         _inventory = viewed is null ? null : InventoryExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        ReloadSpellbook(viewed);
         foreach (var item in _sections)
         {
             item.Detail = item.Kind == LoadoutFileKind.Ui ? BagDetail(item.Name) : string.Empty;
@@ -5243,6 +5654,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (announce && _inventory is not null)
         {
             Status = $"Bag slots updated from {InventoryExport.FileName(viewed!.Id.Character, viewed.Id.Server)}.";
+        }
+    }
+
+    /// <summary>Reads the character's spellbook exports. Spell upgrades are searched again when the scribed spells change.</summary>
+    private void ReloadSpellbook(DiscoveredLoadout? viewed)
+    {
+        var book = viewed is null ? null : SpellbookExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        var changed = book?.WrittenAt != _spellbook?.WrittenAt || book?.Count != _spellbook?.Count;
+        _spellbook = book;
+        if (changed)
+        {
+            QueueGemUpgrades();
         }
     }
 
@@ -5410,6 +5833,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         ShowRaw = false;
         Raise(nameof(ShowInventoryReminder));
+        Raise(nameof(CheckForUpdates));
+        ShowNewerRelease(null);
+        _ = CheckForUpdatesAsync();
         Raise(nameof(ShowSaveCharacterSelectWarning));
         Raise(nameof(ShowRawKeys));
         Raise(nameof(SaveModifiedCopies));
@@ -5418,16 +5844,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(HorizontalStackSpacingText));
         Raise(nameof(VerticalStackSpacing));
         Raise(nameof(VerticalStackSpacingText));
+        Raise(nameof(UpgradeMinimumGainPercent));
+        Raise(nameof(UpgradeMinimumGainText));
+        QueueGemUpgrades();
         SectionRowsView.Refresh();
 
-        if (!string.Equals(_gameDirectory, LoadoutDiscovery.DefaultGameDirectory, StringComparison.OrdinalIgnoreCase))
+        var defaultFolder = GameFolderSearch.Find() ?? LoadoutDiscovery.DefaultGameDirectory;
+        if (!string.Equals(_gameDirectory, defaultFolder, StringComparison.OrdinalIgnoreCase))
         {
-            GameDirectory = LoadoutDiscovery.DefaultGameDirectory;
+            GameDirectory = defaultFolder;
         }
 
         _files.Clear();
         _fileStamps.Clear();
         _baselines.Clear();
+        // Every file is read again from disk, so nothing the game wrote is still waiting.
+        ClearHeldGameChanges();
         Discover();
         ResetHistoryAfterReload();
         LoadSpellIconSelection();
@@ -6104,6 +6536,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             if (MutedDepth > 0) MutedDepth--;
+            UpdateGameUpdatePending();
+            SyncSpellOverwriteList();
         }
     }
 
@@ -7615,6 +8049,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var loaded = IniFile.Load(path);
         _files[path] = loaded;
         _fileStamps[path] = stamp;
+        if (_heldGameChanges.Remove(path))
+        {
+            UpdateGameUpdatePending();
+        }
+
         return loaded;
     }
 
@@ -8007,8 +8446,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return new SuggestedSpellPage(draft.Kind, KindName(draft.Kind), faces);
     }
 
-    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level)
+    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level, string upgradeGain = "")
     {
+        var details = SpellPresentation.Lines(spell, catalog.SpellLine(spell.Id), level, PowerRank(spell.Name));
+        if (upgradeGain.Length > 0)
+        {
+            details = [new SpellDetailLine("Upgrade", upgradeGain) { Emphasis = true }, .. details];
+        }
+
         var levels = string.Empty;
         if (spell.BestWithin(_loadoutClasses, level) is { } best)
         {
@@ -8033,7 +8478,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Description = SpellPresentation.Describe(spell, catalog.Description(spell.Id), level),
             EffectText = SpellPresentation.EffectText(spell, catalog, level, PowerRank(spell.Name)),
             EffectLines = SpellPresentation.EffectLines(spell, catalog, level, PowerRank(spell.Name)),
-            Details = SpellPresentation.Lines(spell, catalog.SpellLine(spell.Id), level, PowerRank(spell.Name)),
+            Details = details,
         };
     }
 
@@ -8186,9 +8631,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var classes = _loadoutClasses.ToArray();
         var level = CasterLevel();
+        var book = _spellbook;
+        var minimumGain = 1 + UpgradeMinimumGainPercent / 100d;
         var key = string.Create(
             CultureInfo.InvariantCulture,
-            $"{level}|{string.Join(",", classes)}|{string.Join(";", SpellRows.Select(row => row.Index + ":" + string.Join(",", row.Gems.Select(gem => gem.Value))))}");
+            $"{level}|{string.Join(",", classes)}|{book?.WrittenAt.Ticks ?? 0}:{book?.Count ?? 0}|{minimumGain}|{string.Join(";", SpellRows.Select(row => row.Index + ":" + string.Join(",", row.Gems.Select(gem => gem.Value))))}");
         if (key == _upgradeKey)
         {
             return;
@@ -8209,8 +8656,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         int PowerOf(SpellInfo spell) => powers.TryGetValue(spell.Name, out var rank) ? rank : 0;
         Task.Run(() =>
         {
-            var castable = catalog.UsableBy(classes, level).ToList();
-            var found = new Dictionary<int, Dictionary<int, int>>();
+            // With a spellbook export, only spells the character has scribed are offered. Without one, every usable spell is.
+            var castable = catalog.UsableBy(classes, level).Where(spell => book is null || book.Has(spell)).ToList();
+            var found = new Dictionary<int, Dictionary<int, (int SpellId, string Gain)>>();
             foreach (var (index, ids) in sets)
             {
                 var gems = new SpellInfo?[ids.Length];
@@ -8219,7 +8667,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     gems[slot] = catalog.TryGet(ids[slot], out var spell) ? spell : null;
                 }
 
-                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf))
+                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf, minimumGain, id => catalog.TryGet(id, out var proc) ? proc : null))
                 {
                     if (!found.TryGetValue(index, out var upgrades))
                     {
@@ -8227,7 +8675,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         found[index] = upgrades;
                     }
 
-                    upgrades[upgrade.GemNumber] = upgrade.Spell.Id;
+                    upgrades[upgrade.GemNumber] = (upgrade.Spell.Id, SpellUpgrades.Describe(upgrade.Gain, SpellScale.KindOf(upgrade.Spell, level)));
                 }
             }
 
@@ -8260,7 +8708,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    private void ApplyGemUpgrades(Dictionary<int, Dictionary<int, int>> found, SpellCatalog catalog, int level)
+    private void ApplyGemUpgrades(Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> found, SpellCatalog catalog, int level)
     {
         var icons = Icons();
         foreach (var row in SpellRows)
@@ -8270,10 +8718,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 ISpellDetails? face = null;
                 if (upgrades is not null
-                    && upgrades.TryGetValue(gem.Number, out var spellId)
-                    && catalog.TryGet(spellId.ToString(CultureInfo.InvariantCulture), out var spell))
+                    && upgrades.TryGetValue(gem.Number, out var upgrade)
+                    && catalog.TryGet(upgrade.SpellId.ToString(CultureInfo.InvariantCulture), out var spell))
                 {
-                    face = MakeFace(spell, gem.Number, catalog, icons, level);
+                    face = MakeFace(spell, gem.Number, catalog, icons, level, upgrade.Gain);
                 }
 
                 var previous = gem.Upgrade;
@@ -8284,6 +8732,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
         }
+
+        RaiseSpellSetTools();
     }
 
     private void ClearGemUpgrades()
@@ -8300,5 +8750,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
         }
+
+        RaiseSpellSetTools();
     }
 }

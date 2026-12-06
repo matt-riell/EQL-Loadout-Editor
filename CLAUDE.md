@@ -1,0 +1,3 @@
+- Run the publish and signing commands from the repository root.
+- Compare a rebuild against the unsigned SHA-256, not the signed one, since signed hashes change every time.
+- Include the statement "I agree to the Contributor Agreement." in pull requests.
