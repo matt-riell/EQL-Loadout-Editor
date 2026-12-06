@@ -40,7 +40,7 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Open the EverQuest Legends folder and list the loadouts for a character and server.
 - Copy one or more selected sections from the source loadout to a single destination loadout. When the destination is every loadout for that character and server, or every server, Save writes the window sections you changed and the windows highlighted on the layout.
 - Save windows, character changes (macros and spell loadouts), or both. Character changes can replace the section or merge without deleting keys the editor did not change. A UI save replaces only the window sections that changed.
-- Before saving, the editor reminds you to be at the character select screen. That reminder can be turned off.
+- Before saving, the editor reminds you to be at the character select screen. That reminder can be turned off. The editor reads the game's `Logs\dbg.txt` to tell whether a character is in the world. At character select, or with the game closed, it skips the reminder. While a character is in the world, files the game writes wait until you press Refresh. They load on their own after you camp to character select or close the game, unless that would discard unsaved edits.
 - Original files are copied to `LoadoutBackups\MODIFIED` before a save. If the server has no full backup yet, the editor says so and creates one first.
 - Each time the editor starts, and when you use Backup Files, every character's loadouts are copied into `LoadoutBackups\FULL`, including unsaved edits. Live game files are not changed. Each backup is a date, then the server and character, then the loadout, with separate character and windows files. If the EverQuest Legends folder is missing or has no characters, the editor says that no backup was performed.
 - Restore from a full or modified backup. Check a server and character to include every loadout in that backup, or check individual loadouts. Choose the character file, the windows file, or both.
@@ -120,7 +120,7 @@ From this folder, in PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 ```
 
-`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.0.0, so the folder is `artifacts\1.0.0`. It contains:
+`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.1.0, so the folder is `artifacts\1.1.0`. It contains:
 
 - `EqlLoadouts.exe`, the program and the .NET runtime in one file
 - `LICENSE`, which the splash screen opens
@@ -128,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 - `hash.txt`, with the SHA-256 of the exe and of each license file
 - `Verify.ps1`, which checks each file against `expected_hash.txt`
 
-If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. Replace `expected_hash.txt` when a new publish is the hash later builds should match. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
+If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. When a new publish is the hash later builds should match, run the script with `-UpdateExpectedHash`. It compares as usual, then rewrites `expected_hash.txt` with the new hashes. Without that switch the file is never changed. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
 
 To let PowerShell run local scripts without the bypass flag:
 

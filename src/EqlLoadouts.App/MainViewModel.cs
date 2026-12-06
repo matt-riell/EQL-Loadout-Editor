@@ -250,6 +250,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _externalReload = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _logTail = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly HashSet<string> _pendingGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _heldGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    // Held files the user chose to load with Refresh. Only these skip the hold while their reload retries.
+    private readonly HashSet<string> _acceptedGameChanges = new(StringComparer.OrdinalIgnoreCase);
+    // While updates are held, checks whether the character has left the world (character select or exit)
+    // so held updates can load and the banner and save prompt stay accurate.
+    private readonly DispatcherTimer _gameStateCheck = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _gameLeftWorldWithUpdates;
+    private bool _leftWorldRefreshTried;
+    private bool _gameUpdatePending;
     private readonly HashSet<string> _dirtyLogs = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _logsReading = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _suppressedWrites = new(StringComparer.OrdinalIgnoreCase);
@@ -413,6 +422,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ApplyExternalChanges();
         };
         _logTail.Tick += (_, _) => ReadDirtyLogs();
+        _gameStateCheck.Tick += (_, _) => CheckGameLeftWorld();
         foreach (var scan in _store.LogScans())
         {
             _whoScans[scan.Path] = scan;
@@ -1841,6 +1851,53 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get => _showSpells;
         private set => SetProperty(ref _showSpells, value);
     }
+
+    /// <summary>The game wrote files while the editor was open. The screen stays put until the user refreshes.</summary>
+    public bool GameUpdatePending
+    {
+        get => _gameUpdatePending;
+        private set => SetProperty(ref _gameUpdatePending, value);
+    }
+
+    /// <summary>A loadout file the game wrote is still waiting. Saving replaces the game's copy of the sections being saved.</summary>
+    public bool GameUpdateWaiting
+        => _heldGameChanges.Any(path => GameFolderWatch.Classify(GameDirectory, path) == WatchedGameFile.LoadoutIni);
+
+    /// <summary>Refreshing will reload a loadout file and clear unsaved edits.</summary>
+    public bool GameRefreshDiscardsEdits
+        => HasUnsavedChanges
+            && _heldGameChanges.Any(path => GameFolderWatch.Classify(GameDirectory, path) == WatchedGameFile.LoadoutIni);
+
+    public string GameUpdateWarning => _gameLeftWorldWithUpdates ? GameLeftWorldWarningText : GameUpdateWarningText;
+
+    public string GameUpdateSaveWarning => _gameLeftWorldWithUpdates ? GameLeftWorldSaveWarningText : GameUpdateSaveWarningText;
+
+    public const string GameUpdateWarningText =
+        "EverQuest is running and has updated the game files. Refresh to load them. If you do not refresh, any changes the game makes will be lost when your changes are saved.";
+
+    public const string GameLeftWorldWarningText =
+        "EverQuest is at character select or has closed, and it updated the game files. Refresh to load them. If you do not refresh, the changes the game made will be lost when your changes are saved.";
+
+    public const string GameUpdateSaveWarningText =
+        "EverQuest is running and has updated the game files. Saving now discards the changes the game has made.\n\nChoose Yes to save your changes anyway. Choose No to go back, then Refresh to load the game's data.";
+
+    public const string GameLeftWorldSaveWarningText =
+        "EverQuest is at character select or has closed, and it updated the game files. Saving now discards the changes the game made.\n\nChoose Yes to save your changes anyway. Choose No to go back, then Refresh to load the game's data.";
+
+    /// <summary>
+    /// The game may write its files now: a character is in the world, or the state cannot be read.
+    /// False at character select and when the game is closed.
+    /// </summary>
+    public bool GameMayWriteFiles => GameEditReload.Defer(CurrentGameState());
+
+    /// <summary>One line for the restore prompt about where the game is.</summary>
+    public string DescribeGameState() => CurrentGameState() switch
+    {
+        GameState.NotRunning => "EverQuest is not running.",
+        GameState.CharacterSelect => "EverQuest is at the character select screen.",
+        GameState.InWorld => "EverQuest shows a character in the world. Camp to the character select screen first, or the game will overwrite this set again.",
+        _ => "EverQuest is running, but the editor cannot tell whether a character is in the world. Be at the character select screen first.",
+    };
 
     /// <summary>The layout tab stays available from macros and spell loadouts so the window layout can be opened again.</summary>
     public bool ShowLayout
@@ -3923,8 +3980,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Status = string.Create(CultureInfo.InvariantCulture, $"Saved {written} file(s). Backup: {last.BackupDirectory}")
             + (checkedSets.Count > 0 ? " " + string.Join(" ", checkedSets) : string.Empty)
-            + (System.Diagnostics.Process.GetProcessesByName("eqgame").Length > 0
-                ? " EverQuest is running and can overwrite these files when it exits."
+            + (GameMayWriteFiles
+                ? " EverQuest may be in the world and can overwrite these files when you camp or exit."
                 : string.Empty);
         if (reloadSocials)
         {
@@ -3985,11 +4042,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var path in result.WrittenFiles)
         {
             _fileStamps.Remove(path);
+            _heldGameChanges.Remove(path);
             if (TryReloadLoadout(path) == ExternalRead.Reloaded)
             {
                 reloaded.Add(path);
             }
         }
+
+        UpdateGameUpdatePending();
 
         if (reloaded.Count > 0)
         {
@@ -3999,8 +4059,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         Status = result.Message
-            + (System.Diagnostics.Process.GetProcessesByName("eqgame").Length > 0
-                ? " EverQuest is running and can overwrite these files when it exits."
+            + (GameMayWriteFiles
+                ? " EverQuest may be in the world and can overwrite these files when you camp or exit."
                 : string.Empty);
         return result;
     }
@@ -4023,7 +4083,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var path = item.File.Path;
         var origin = _baselines.TryGetValue(path, out var recorded) ? recorded : item.File.OriginalText;
-        var after = item.Write.NewText;
+        DropResolvedSpellOverwrites(path, item.Write.NewText);
+        var after = KeptSpellLoadouts(item.File, item.Write.NewText);
         for (var index = 0; index < _undo.Count; index++)
         {
             _undo[index] = RebaseState(_undo[index], path, origin, after);
@@ -4040,6 +4101,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _undo[^1] = ReplaceFileText(_undo[^1], path, item.File.Document.Write());
         }
+    }
+
+    /// <summary>
+    /// A save reads the game's file and overlays the sections the editor changed.
+    /// Spell sets the user has not refreshed stay on screen, and the saved baseline keeps them too,
+    /// so the next open of this screen does not silently show the game's copy.
+    /// </summary>
+    private string KeptSpellLoadouts(LoadedIniFile file, string written)
+    {
+        if (!_heldGameChanges.Contains(file.Path) || file.Document.Find("SpellLoadouts") is not { } shown)
+        {
+            return written;
+        }
+
+        var kept = IniDocument.Parse(written);
+        var onDisk = kept.Find("SpellLoadouts");
+        if (onDisk is not null && SectionSave.SameEntries(onDisk, shown))
+        {
+            if (_heldGameChanges.Remove(file.Path))
+            {
+                UpdateGameUpdatePending();
+            }
+
+            return written;
+        }
+
+        kept.ReplaceSection(shown);
+        _fileStamps.Remove(file.Path);
+        _heldGameChanges.Add(file.Path);
+        UpdateGameUpdatePending();
+        return kept.Write();
     }
 
     private static EditState RebaseState(EditState state, string path, string origin, string after)
@@ -4701,6 +4793,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _inventoryReload.Stop();
         _externalReload.Stop();
         _logTail.Stop();
+        _gameStateCheck.Stop();
         _inventoryWatcher?.Dispose();
         _gameWatcher?.Dispose();
         _logWatcher?.Dispose();
@@ -4714,6 +4807,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _externalReload.Stop();
         _logTail.Stop();
         _pendingGameChanges.Clear();
+        ClearHeldGameChanges();
         _dirtyLogs.Clear();
         _externalRetries = 0;
         _gameWatcher?.Dispose();
@@ -4898,6 +4992,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var paths = _pendingGameChanges.ToList();
         _pendingGameChanges.Clear();
+        DeferEditorReload(paths);
         var retry = new List<string>();
         var loadouts = new List<string>();
         var spells = false;
@@ -4906,6 +5001,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var sharedBagsChanged = false;
         foreach (var path in paths)
         {
+            _heldGameChanges.Remove(path);
             if (_suppressedWrites.Contains(path))
             {
                 continue;
@@ -5035,7 +5131,228 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // A file the user asked to load that still could not be read goes back to waiting for Refresh.
+        foreach (var path in retry)
+        {
+            if (_acceptedGameChanges.Contains(path))
+            {
+                _heldGameChanges.Add(path);
+            }
+        }
+
         _externalRetries = 0;
+        _acceptedGameChanges.Clear();
+        UpdateGameUpdatePending();
+    }
+
+    /// <summary>Loads the game's file updates after the user asks for them, then rebuilds the open screen.</summary>
+    public void RefreshGameFiles()
+    {
+        if (_heldGameChanges.Count == 0)
+        {
+            UpdateGameUpdatePending();
+            return;
+        }
+
+        foreach (var path in _heldGameChanges)
+        {
+            _acceptedGameChanges.Add(path);
+            _pendingGameChanges.Add(path);
+        }
+
+        _heldGameChanges.Clear();
+        ApplyExternalChanges();
+    }
+
+    private void DeferEditorReload(List<string> paths)
+    {
+        if (!GameEditReload.Defer(CurrentGameState()))
+        {
+            return;
+        }
+
+        var held = false;
+        for (var index = paths.Count - 1; index >= 0; index--)
+        {
+            // Files the user chose to load go ahead, even when the game writes them again during a retry.
+            // Any other file the game writes in that time is held as usual.
+            if (_acceptedGameChanges.Contains(paths[index]) || !QueuedChangeResetsEditor(paths[index]))
+            {
+                continue;
+            }
+
+            held = true;
+
+            _heldGameChanges.Add(paths[index]);
+            NoteSpellOverwrite(paths[index]);
+            paths.RemoveAt(index);
+        }
+
+        if (held)
+        {
+            // The game wrote again from the world: the banner says so, and leaving the world may refresh once more.
+            _leftWorldRefreshTried = false;
+            SetGameLeftWorld(false);
+        }
+
+        UpdateGameUpdatePending();
+    }
+
+    private bool QueuedChangeResetsEditor(string path)
+    {
+        var kind = GameFolderWatch.Classify(GameDirectory, path);
+        if (kind == WatchedGameFile.ClientSettings)
+        {
+            return ResolutionOnDiskDiffers();
+        }
+
+        var loaded = kind == WatchedGameFile.LoadoutIni ? MatchLoadedPath(path) : null;
+        if (loaded is not null && !DiskNewerThanEditor(loaded))
+        {
+            return false;
+        }
+
+        var sharedUi = kind == WatchedGameFile.LoadoutIni
+            && loaded is null
+            && Path.GetFileName(path).StartsWith("UI_", StringComparison.Ordinal);
+        return GameEditReload.ResetsEditor(
+            kind,
+            loaded is not null,
+            sharedUi,
+            _spellCatalog is not null,
+            _abilityCatalog is not null);
+    }
+
+    private bool ResolutionOnDiskDiffers()
+    {
+        if (!ClientResolution.TryRead(GameDirectory, out var width, out var height))
+        {
+            return false;
+        }
+
+        return !_resolutionFromGame || width != ScreenWidth || height != ScreenHeight;
+    }
+
+    private bool DiskNewerThanEditor(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return true;
+            }
+
+            var stamp = File.GetLastWriteTimeUtc(path);
+            return !_fileStamps.TryGetValue(path, out var known) || known != stamp;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private void UpdateGameUpdatePending()
+    {
+        GameUpdatePending = _heldGameChanges.Count > 0;
+        if (GameUpdatePending)
+        {
+            if (!_disposed && !_gameStateCheck.IsEnabled)
+            {
+                _gameStateCheck.Start();
+            }
+
+            return;
+        }
+
+        // _leftWorldRefreshTried is left alone: a refresh whose file still cannot be read puts it back on hold,
+        // and resetting here would refresh again on every tick. It resets when a character is seen in the world.
+        _gameStateCheck.Stop();
+        SetGameLeftWorld(false);
+    }
+
+    /// <summary>
+    /// The game writes its files while camping or closing, so those writes are held like any other.
+    /// Once it is at character select or has exited, held updates load on their own when that
+    /// discards no edits. Otherwise the banner and save prompt say the character has left the world.
+    /// </summary>
+    private void CheckGameLeftWorld()
+    {
+        if (_disposed || _heldGameChanges.Count == 0)
+        {
+            _gameStateCheck.Stop();
+            return;
+        }
+
+        if (GameEditReload.Defer(CurrentGameState()))
+        {
+            _leftWorldRefreshTried = false;
+            SetGameLeftWorld(false);
+            return;
+        }
+
+        if (!_leftWorldRefreshTried && !GameRefreshDiscardsEdits)
+        {
+            // Once each time the character leaves the world, so a file that still cannot be read is not retried every tick.
+            _leftWorldRefreshTried = true;
+            RefreshGameFiles();
+            if (_heldGameChanges.Count == 0)
+            {
+                return;
+            }
+        }
+
+        SetGameLeftWorld(true);
+    }
+
+    private void SetGameLeftWorld(bool leftWorld)
+    {
+        if (_gameLeftWorldWithUpdates == leftWorld)
+        {
+            return;
+        }
+
+        _gameLeftWorldWithUpdates = leftWorld;
+        Raise(nameof(GameUpdateWarning));
+        Raise(nameof(GameUpdateSaveWarning));
+    }
+
+    private void ClearHeldGameChanges()
+    {
+        _heldGameChanges.Clear();
+        _acceptedGameChanges.Clear();
+        _leftWorldRefreshTried = false;
+        UpdateGameUpdatePending();
+        ClearSpellOverwrites();
+    }
+
+    /// <summary>Whether EverQuest is closed, at character select, or in the world, from its process and Logs\dbg.txt.</summary>
+    private GameState CurrentGameState()
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName("eqgame");
+        try
+        {
+            DateTime? started = null;
+            if (processes.Length == 1)
+            {
+                try
+                {
+                    started = processes[0].StartTime.ToUniversalTime();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // Without a start time the log's age cannot be checked. It is read anyway.
+                }
+            }
+
+            return GameStateLog.Read(GameDirectory, processes.Length, started);
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
     }
 
     private string? MatchLoadedPath(string changedPath)
@@ -5428,6 +5745,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _files.Clear();
         _fileStamps.Clear();
         _baselines.Clear();
+        // Every file is read again from disk, so nothing the game wrote is still waiting.
+        ClearHeldGameChanges();
         Discover();
         ResetHistoryAfterReload();
         LoadSpellIconSelection();
@@ -6104,6 +6423,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             if (MutedDepth > 0) MutedDepth--;
+            UpdateGameUpdatePending();
+            SyncSpellOverwriteList();
         }
     }
 
@@ -7615,6 +7936,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var loaded = IniFile.Load(path);
         _files[path] = loaded;
         _fileStamps[path] = stamp;
+        if (_heldGameChanges.Remove(path))
+        {
+            UpdateGameUpdatePending();
+        }
+
         return loaded;
     }
 

@@ -746,6 +746,23 @@
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding EditorNote}" ToolTip="{Binding EditorNote}" Margin="2,6,0,0" FontSize="12"
                                Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                Visibility="{Binding EditorNote, Converter={StaticResource StringToVisible}}"/>
+                    <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6" CornerRadius="4"
+                            BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
+                            Visibility="{Binding GameUpdatePending, Converter={StaticResource BoolToVisible}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Refresh" Margin="12,0,0,0" Padding="10,2" VerticalAlignment="Center"
+                                    Click="RefreshGameFiles_Click"
+                                    ToolTip="Load the game's updates. Unsaved edits on the updated files are discarded, and this screen is rebuilt from them."/>
+                            <TextBlock Text="{Binding GameUpdateWarning}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarningBrush}"/>
+                        </DockPanel>
+                    </Border>
+                    <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6" CornerRadius="4"
+                            BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
+                            Visibility="{Binding ShowSpellOverwriteBanner, Converter={StaticResource BoolToVisible}}">
+                        <TextBlock Text="{Binding SpellOverwriteBanner}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarningBrush}"/>
+                    </Border>
                     <TextBlock DockPanel.Dock="Top" Text="Select a section to view or edit it." Margin="0,12,0,0" Foreground="{DynamicResource MutedBrush}"
                                Visibility="{Binding HasSelection, Converter={StaticResource InverseBoolToVisible}}"/>
                     <TabControl x:Name="EditorTabs" SelectionChanged="EditorTabs_SelectionChanged">
@@ -1047,6 +1064,28 @@
                                                 <ListBox ItemsSource="{Binding SuggestedSets}" SelectedItem="{Binding SelectedSuggestion}"
                                                          DisplayMemberPath="Name" BorderThickness="0" Background="Transparent"
                                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                            </StackPanel>
+                                            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0"
+                                                        Visibility="{Binding HasSpellOverwrites, Converter={StaticResource BoolToVisible}}">
+                                                <TextBlock Text="{Binding SpellOverwriteGuidance}" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource WarningBrush}" Margin="0,0,0,6"/>
+                                                <ItemsControl ItemsSource="{Binding SpellOverwrites}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel Margin="0,0,0,8">
+                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                                    <Button Content="Restore this set" Padding="10,2" Margin="0,0,8,0"
+                                                                            Click="RestoreSpellOverwrite_Click"
+                                                                            ToolTip="Write this spell set back after you are at the character select screen."/>
+                                                                    <Button Content="Keep the game's version" Padding="10,2"
+                                                                            Click="KeepSpellOverwrite_Click"
+                                                                            ToolTip="Leave the game's gems on disk and drop this warning."/>
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
                                             </StackPanel>
                                             <DataGrid x:Name="SpellSetsGrid" ItemsSource="{Binding SpellView}" SelectedItem="{Binding SelectedSpellSet}" AutoGenerateColumns="False"
                                                       CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"

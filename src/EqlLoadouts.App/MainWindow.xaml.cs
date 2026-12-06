@@ -830,6 +830,55 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RefreshGameFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.GameRefreshDiscardsEdits)
+        {
+            var answer = MessageBox.Show(
+                this,
+                "Refreshing loads the game's files. Unsaved edits on those files are discarded, and this screen is rebuilt from them.",
+                "Refresh",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.OK)
+            {
+                return;
+            }
+        }
+
+        _viewModel.RefreshGameFiles();
+    }
+
+    private void RestoreSpellOverwrite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SpellOverwriteNotice notice })
+        {
+            return;
+        }
+
+        var dialog = new RestoreSpellSetWindow(notice.Text, _viewModel.DescribeGameState()) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var result = _viewModel.RestoreSpellOverwrite(notice);
+        if (!result.Success)
+        {
+            MessageBox.Show(this, result.Message, "Restore spell set", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void KeepSpellOverwrite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SpellOverwriteNotice notice })
+        {
+            return;
+        }
+
+        _viewModel.KeepSpellOverwrite(notice);
+    }
+
     private void OnSpellBookCommand(SpellBookCommandEventArgs args)
     {
         switch (args.Command)
@@ -2233,7 +2282,9 @@ public partial class MainWindow : Window
             return true;
         }
 
-        if (_viewModel.ShowSaveCharacterSelectWarning)
+        // The reminder is only needed when the game may write its files: at character select
+        // or with the game closed, saving is safe.
+        if (_viewModel.ShowSaveCharacterSelectWarning && _viewModel.GameMayWriteFiles)
         {
             var warning = new SaveWarningWindow { Owner = this };
             if (warning.ShowDialog() != true)
@@ -2294,6 +2345,20 @@ public partial class MainWindow : Window
             if (copyFilters == MessageBoxResult.Yes)
             {
                 _viewModel.CopyChatFiltersToOtherLoadouts();
+            }
+        }
+
+        if (_viewModel.GameUpdateWaiting)
+        {
+            var saveAnyway = MessageBox.Show(
+                this,
+                _viewModel.GameUpdateSaveWarning,
+                "Save",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (saveAnyway != MessageBoxResult.Yes)
+            {
+                return false;
             }
         }
 
