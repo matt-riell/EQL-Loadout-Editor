@@ -4,7 +4,7 @@
 
 The same steps are on the website: [genx-tech.com/eql-loadout](https://genx-tech.com/eql-loadout).
 
-Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-1.0.0-<commit>.zip`. That zip is the program.
+Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.1.0-<commit>.zip`. That zip is the program.
 
 1. Download that zip.
 2. Extract it to a folder on your computer.
@@ -13,7 +13,7 @@ Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/relea
 The .NET runtime is already inside `EqlLoadouts.exe`. Nothing else has to be installed. Leave `LICENSE` in the same folder. The splash screen opens it. The `evidence` folder can stay or be ignored. It is not needed to run the editor.
 
 > [!CAUTION]
-> **The game should be at the character select screen when you save or restore. If your EverQuest Legends character is in the world, then EQL can overwrite the UI files and your changes will be lost.**
+> **The game should be at the character select screen when you save or restore. If your EverQuest Legends character is in the world, then the game can overwrite the UI files and your changes will be lost.**
 
 ### While you play
 
@@ -26,12 +26,10 @@ Make a macro whose line is `/who` followed by the character name, for example `/
 
 Run `/outputfile inventory` when your bags change. The editor uses that export to show what is in each bag.
 
-## Messy Details
-
 ## Summary
-EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You edit a single loadout. You can save that loadout's layout to another loadout, to all loadouts on a server, or across all servers. Saving writes those copied and edited sections. Before anything is written, the original files are copied into a backup folder in the game directory so you can restore them if needed. Macros and spell loadouts cannot be edited while the destination is All loadouts or All servers. An all-destination save copies the changed and highlighted window sections. Spell loadouts stay on the loadout that was edited.
+EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You edit a single loadout. You can save that loadout's layout to another loadout, to all loadouts on a server, or across all servers. Saving writes those copied and edited sections. Before anything is written, the original files are copied into a backup folder in the game directory so you can restore them if needed. Macros and spell loadouts cannot be edited while the destination is All loadouts or All servers. An all-destination save copies the changed and highlighted window sections and leaves spell loadouts on the loadout that was edited.
 
-## NOTE: The game should be at the character select screen when you save or restore. If your EverQuest Legends character is in the world, then EQL can overwrite the UI files and your changes will be lost.
+## NOTE: The game should be at the character select screen when you save or restore. If your EverQuest Legends character is in the world, then the game can overwrite the UI files and your changes will be lost.
 
 ## Features
 
@@ -41,14 +39,19 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Copy one or more selected sections from the source loadout to a single destination loadout. When the destination is every loadout for that character and server, or every server, Save writes the window sections you changed and the windows highlighted on the layout.
 - Save windows, character changes (macros and spell loadouts), or both. Character changes can replace the section or merge without deleting keys the editor did not change. A UI save replaces only the window sections that changed.
 - Before saving, the editor reminds you to be at the character select screen. That reminder can be turned off. The editor reads the game's `Logs\dbg.txt` to tell whether a character is in the world. At character select, or with the game closed, it skips the reminder. While a character is in the world, files the game writes wait until you press Refresh. They load on their own after you camp to character select or close the game, unless that would discard unsaved edits.
-- Original files are copied to `LoadoutBackups\MODIFIED` before a save. If the server has no full backup yet, the editor says so and creates one first.
-- Each time the editor starts, and when you use Backup Files, every character's loadouts are copied into `LoadoutBackups\FULL`, including unsaved edits. Live game files are not changed. Each backup is a date, then the server and character, then the loadout, with separate character and windows files. If the EverQuest Legends folder is missing or has no characters, the editor says that no backup was performed.
+- The chip at the top, left of the inventory date, shows where EverQuest is: **Game not running**, **Character select**, or the character and zone, such as **Zenator - Rivervale**. It is green when saving is safe and orange while a character is in the world. Hover over it for the server and zone. It is read from `Logs\dbg.txt` every 2 seconds.
+- While a character is in the world, the save reminder offers **Save when I camp**. It is not offered when the reminder is turned off or when you save while closing the editor. Your choices are kept, and the save runs a few seconds after you camp to character select or close the game. The taskbar button flashes when it has run. Cancel it from the status bar. Changing the source or destination also cancels it.
+- When the editor starts with EverQuest running, it opens the character the game last had in the world, on the loadout the game wrote last, unless edits are open. Later, the status bar offers a button to open that character.
+- Original files are copied to `LoadoutBackups\MODIFIED` before a save. If no full backup exists yet, the editor says so and creates one first.
+- When the editor starts, unless a full backup was made in the last 15 minutes, and when you use Backup Files, every character's loadouts are copied into `LoadoutBackups\FULL`, including unsaved edits. Live game files are not changed. Each backup is a date, then the server and character, then the loadout, with separate character and windows files. If the EverQuest Legends folder is missing or has no characters, the editor says that no backup was performed. Full backups older than 30 days are deleted after each full backup. The newest full backup is always kept. `LoadoutBackups\MODIFIED` is not pruned.
 - Restore from a full or modified backup. Check a server and character to include every loadout in that backup, or check individual loadouts. Choose the character file, the windows file, or both.
 - Undo and redo edits (Ctrl+Z and Ctrl+Y). Ctrl+S saves.
 
 ### Window layout
 
 - Arrange windows on a layout of the game's screen size. Drag to move, snap to a grid, and align, stack, match size, or center the selection on the screen. The space left between stacked windows is set in settings.
+- Click the layout, then use the arrow keys to move the selected windows 1 pixel. Shift and an arrow key moves them one grid step, or 10 pixels when snapping is off.
+- A warning in the toolbar above the layout, next to the screen size, counts shown windows that are partly off the screen and windows that cover each other. Hover over it for the list, and click it to select those windows.
 - Find windows by name in the section list, and show or hide a single window or a whole group.
 - Ctrl+A selects the shown windows in the current section. When every section is selected, it selects every shown window.
 - Hotbar windows are listed under Hotbars and are placed on the layout with the other windows.
@@ -74,19 +77,31 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Spell search uses the loadout's classes, can be filtered by class, and sorts by level or by name. Spells those classes cannot use are marked. Drag a spell from search onto a gem.
 - The details panel shows the icon, name, class and level, stat lines, and description.
 - Spell power ranks are read from the "You begin casting" lines in the character's log. A ranked spell shows its rank after the name, such as II, and its amounts use that rank.
-- A gem shows **Upgrade** when the loadout's classes can use a better spell at the character's level. An upgrade is a later spell in the same line, or a similar spell with the same category, resist, and target that does more damage or healing per second. A spell that adds a slow, snare, or other penalty is not offered. Hover over Upgrade to compare the spell in the Spell Upgrade panel, and click it to put that spell on the gem.
+- A gem shows **Upgrade** when the loadout's classes can use a better spell at the character's level. An upgrade is a later spell in the same line, or a similar spell with the same category, resist, and target.
+  - Damage and healing spells are scored by damage or healing per second against mana per second (MPS). The upgrade must score at least 5% higher. Change that minimum in settings with **Minimum upgrade gain (%)**.
+  - Buffs and other spells must be at least as strong in every effect and last at least as long. A buff that only lasts longer is offered only as a later spell in its line. A proc counts by the damage or healing of the spell it casts, times its rate.
+  - A spell that drops an effect, has a weaker proc, adds an illusion, or adds a slow, snare, or other penalty is not offered. Each spell is offered to one gem only.
+  - When the game folder has a spellbook export for the character (`/outputfile spellbook`), only spells in that spellbook are offered.
+  - The Upgrade line in the spell details shows the gain, such as **+18% DPS, -6% MPS** or **+26% stronger**.
+
+  Hover over Upgrade to compare the spell in the Spell Upgrade panel, and click it to put that spell on the gem.
+- **Upgrade all** puts every Upgrade in the selected set on its gem at once. A spell the set already has is skipped. One Undo reverts them all.
+- **Duplicate set** copies the selected set to the next free set number in the same loadout, under a name you choose.
+- **Copy to destination** copies the selected set into the destination loadout at its next free set number. It needs a single destination loadout other than the source. Save to write it.
 
 ### Application
 
 - Choose a spell icon set and size. The default set matches the game's Default textures.
 - Switch between a light theme and a dark theme.
 - A second launch does not open another window. It brings the running instance to the foreground.
-- Reset the application to its default settings.
+- On first run, or when the saved folder no longer holds the game, the editor looks for EverQuest Legends in a running client's folder, the Daybreak launcher's uninstall entry, and the Public folder before asking you to browse.
+- With **Check GitHub for a newer version when the app starts** on, a link appears in the status bar when a newer release is out. It is on by default; turn it off in settings. When it is on, the editor asks GitHub for the latest release at startup and sends nothing else.
+- Reset the application to its default settings. The game folder is set to the one the editor finds, or the default install path.
 
 ## Installing
 The program and the .NET runtime are in one file, `EqlLoadouts.exe`. Download the release zip, extract it to the location you want, and run `EqlLoadouts.exe`. Keep `LICENSE` in the same folder, because the splash screen opens it. The `evidence` folder holds the signing records for that release and is not needed to run the editor.
 
-Current version is 1.0.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
+Current version is 1.1.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
 
 ## Requirements to Build
 
@@ -128,7 +143,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 - `hash.txt`, with the SHA-256 of the exe and of each license file
 - `Verify.ps1`, which checks each file against `expected_hash.txt`
 
-If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. When a new publish is the hash later builds should match, run the script with `-UpdateExpectedHash`. It compares as usual, then rewrites `expected_hash.txt` with the new hashes. Without that switch the file is never changed. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
+If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. When a new publish should become the hash that later builds are checked against, run the script with `-UpdateExpectedHash`. It compares as usual, then rewrites `expected_hash.txt` with the new hashes. Without that switch the file is never changed. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
 
 To let PowerShell run local scripts without the bypass flag:
 
@@ -148,10 +163,10 @@ SHA256 LICENSE <hex>
 SHA256 CONTRIBUTOR_AGREEMENT.md <hex>
 ```
 
-The hex is uppercase. From the repository root, check the published 1.0.0 files:
+The hex is uppercase. From the repository root, check the published 1.1.0 files:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.0.0\Verify.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.1.0\Verify.ps1
 ```
 
 `Verify.ps1` hashes the exe and the two license files in its own folder. It compares each hash with `expected_hash.txt`. The script looks for that file beside itself first, then in parent folders. A match prints one line per file:

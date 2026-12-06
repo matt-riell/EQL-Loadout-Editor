@@ -9,6 +9,7 @@ public class GameStateLogTests
     private static readonly string[] Launch =
     [
         "[Tue Nov 24 13:59:33 2026]00000:Starting EverQuest (Built Nov 17 2026 09:39:03)",
+        "[Tue Nov 24 13:59:46 2026]00039:WorldRPServer message: server name rivervale",
         "[Tue Nov 24 13:59:56 2026]00302:World initialized: load",
         "[Tue Nov 24 13:59:56 2026]00304:Starting char select.",
         "[Tue Nov 24 13:59:56 2026]00307:DoCharacterSelection() - 1 bForNewPersona = 0",
@@ -17,6 +18,7 @@ public class GameStateLogTests
 
     private static readonly string[] EnterWorld =
     [
+        "[Tue Nov 24 14:00:04 2026]00320:Received MSG_EQ_ADDPLAYER, Player = Zenator, zone = The Lair of the Splitpaw 805",
         "[Tue Nov 24 14:00:06 2026]00367:World initialized: paw",
         "[Tue Nov 24 14:00:06 2026]00370:Zone initialized.",
         "[Tue Nov 24 14:00:13 2026]00380:Resetting character select UI.",
@@ -129,6 +131,66 @@ public class GameStateLogTests
         Assert.Equal(GameState.CharacterSelect, GameStateLog.Read(folder.Path, 1, null));
     }
 
+    [Fact]
+    public void Parses_the_character_zone_and_server()
+    {
+        Assert.True(GameStateLog.TryParsePlayer(EnterWorld[0], out var character, out var zone));
+        Assert.Equal("Zenator", character);
+        Assert.Equal("The Lair of the Splitpaw", zone);
+        Assert.True(GameStateLog.TryParseServer(Launch[1], out var server));
+        Assert.Equal("rivervale", server);
+        Assert.False(GameStateLog.TryParsePlayer(Launch[0], out _, out _));
+        Assert.False(GameStateLog.TryParseServer(Launch[0], out _));
+    }
+
+    [Fact]
+    public void Tracker_follows_the_session_as_the_log_grows()
+    {
+        using var folder = new GameFolder([.. Launch]);
+        var tracker = new GameSessionTracker();
+        Assert.Equal(new GameSession(GameState.CharacterSelect, null, "rivervale", null), tracker.Read(folder.Path, 1, null));
+
+        folder.Append(EnterWorld);
+        Assert.Equal(
+            new GameSession(GameState.InWorld, "Zenator", "rivervale", "The Lair of the Splitpaw"),
+            tracker.Read(folder.Path, 1, null));
+
+        folder.Append([.. Camp, .. Launch[1..]]);
+        Assert.Equal(GameState.CharacterSelect, tracker.Read(folder.Path, 1, null).State);
+        Assert.Equal("Zenator", tracker.Read(folder.Path, 1, null).Character);
+    }
+
+    [Fact]
+    public void Tracker_reads_a_last_line_that_has_no_line_break_yet()
+    {
+        using var folder = new GameFolder([.. Launch, .. EnterWorld]);
+        var tracker = new GameSessionTracker();
+        Assert.Equal(GameState.InWorld, tracker.Read(folder.Path, 1, null).State);
+
+        File.AppendAllText(GameStateLog.PathFor(folder.Path), Launch[3], Encoding.ASCII);
+        Assert.Equal(GameState.CharacterSelect, tracker.Read(folder.Path, 1, null).State);
+    }
+
+    [Fact]
+    public void Tracker_starts_over_when_the_game_rewrites_the_log()
+    {
+        using var folder = new GameFolder([.. Launch, .. EnterWorld]);
+        var tracker = new GameSessionTracker();
+        Assert.Equal("Zenator", tracker.Read(folder.Path, 1, null).Character);
+
+        string[] relaunch = ["[Tue Nov 24 16:00:00 2026]00000:Starting EverQuest (Built Nov 17 2026 09:39:03)", .. Launch[1..]];
+        folder.Rewrite(relaunch);
+        Assert.Equal(new GameSession(GameState.CharacterSelect, null, "rivervale", null), tracker.Read(folder.Path, 1, null));
+    }
+
+    [Fact]
+    public void Tracker_without_a_client_is_not_running()
+    {
+        Assert.Equal(GameSession.NotRunning, new GameSessionTracker().Read(null, 0, null));
+        using var folder = new GameFolder([.. Launch]);
+        Assert.Equal(GameSession.Unknown, new GameSessionTracker().Read(folder.Path, 2, null));
+    }
+
     private sealed class GameFolder : IDisposable
     {
         public GameFolder(string[]? lines)
@@ -137,11 +199,17 @@ public class GameStateLogTests
             Directory.CreateDirectory(System.IO.Path.Combine(Path, "Logs"));
             if (lines is not null)
             {
-                File.WriteAllText(GameStateLog.PathFor(Path), string.Join("\r\n", lines) + "\r\n", Encoding.ASCII);
+                Rewrite(lines);
             }
         }
 
         public string Path { get; }
+
+        public void Rewrite(string[] lines)
+            => File.WriteAllText(GameStateLog.PathFor(Path), string.Join("\r\n", lines) + "\r\n", Encoding.ASCII);
+
+        public void Append(string[] lines)
+            => File.AppendAllText(GameStateLog.PathFor(Path), string.Join("\r\n", lines) + "\r\n", Encoding.ASCII);
 
         public void Dispose()
         {

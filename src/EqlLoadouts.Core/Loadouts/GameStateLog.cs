@@ -179,6 +179,53 @@ public static class GameStateLog
         return text[index..].Trim();
     }
 
+    /// <summary>
+    /// The character from "Received MSG_EQ_ADDPLAYER, Player = Zenator, zone = The Lair of the Splitpaw 805",
+    /// with the zone's trailing instance number removed.
+    /// </summary>
+    public static bool TryParsePlayer(string line, out string character, out string zone)
+    {
+        character = string.Empty;
+        zone = string.Empty;
+        var message = Message(line);
+        if (!message.StartsWith("Received MSG_EQ_ADDPLAYER", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        const string playerKey = "Player = ";
+        const string zoneKey = ", zone = ";
+        var player = message.IndexOf(playerKey, StringComparison.Ordinal);
+        if (player < 0)
+        {
+            return false;
+        }
+
+        var start = player + playerKey.Length;
+        var zoneAt = message.IndexOf(zoneKey, start, StringComparison.Ordinal);
+        character = (zoneAt < 0 ? message[start..] : message[start..zoneAt]).Trim();
+        if (zoneAt >= 0)
+        {
+            zone = message[(zoneAt + zoneKey.Length)..].Trim();
+            var space = zone.LastIndexOf(' ');
+            if (space > 0 && zone[(space + 1)..].All(char.IsAsciiDigit))
+            {
+                zone = zone[..space].TrimEnd();
+            }
+        }
+
+        return character.Length > 0 && character.All(char.IsAsciiLetter);
+    }
+
+    /// <summary>The server from "WorldRPServer message: server name rivervale".</summary>
+    public static bool TryParseServer(string line, out string server)
+    {
+        const string key = "WorldRPServer message: server name ";
+        var message = Message(line);
+        server = message.StartsWith(key, StringComparison.Ordinal) ? message[key.Length..].Trim() : string.Empty;
+        return server.Length > 0 && !server.Contains(' ', StringComparison.Ordinal);
+    }
+
     private static bool Matches(string message, string[] lines, string[] prefixes)
     {
         foreach (var line in lines)

@@ -169,6 +169,68 @@ public class LoadoutBackupRestoreTests
     }
 
     [Fact]
+    public void Save_ReportsTheStampEachFileWasWrittenWith()
+    {
+        using var game = new GameFolder();
+        var uiPath = game.Write("UI_Zenator_rivervale_LO1.ini", UiIni(xpos: "10"));
+        File.SetLastWriteTimeUtc(uiPath, DateTime.UtcNow.AddDays(-2));
+
+        var saved = GameFileSaver.Save(game.Path, [new PendingFileWrite(uiPath, UiIni(xpos: "20"), Utf8)], Stamp(9, 19));
+
+        Assert.True(saved.Success, saved.Message);
+        Assert.Equal(File.GetLastWriteTimeUtc(uiPath), saved.WrittenStamps[uiPath]);
+
+        // A later write by the game changes the file's time, so it no longer matches the saved stamp.
+        File.SetLastWriteTimeUtc(uiPath, saved.WrittenStamps[uiPath].AddSeconds(1));
+        Assert.NotEqual(File.GetLastWriteTimeUtc(uiPath), saved.WrittenStamps[uiPath]);
+    }
+
+    [Fact]
+    public void PruneFullBackups_RemovesOnlyStampedFoldersPastTheLimit()
+    {
+        using var game = new GameFolder();
+        var now = Local(2026, 12, 6, 12, 0, 0);
+        var full = System.IO.Path.Combine(game.Path, "LoadoutBackups", "FULL");
+        string Folder(DateTimeOffset stamp)
+        {
+            var path = System.IO.Path.Combine(full, StampName(stamp));
+            Directory.CreateDirectory(path);
+            File.WriteAllText(System.IO.Path.Combine(path, "x.ini"), "x");
+            return path;
+        }
+
+        var recent = Folder(now.AddDays(-29));
+        var old = Folder(now.AddDays(-31));
+        var older = Folder(now.AddDays(-90));
+        var other = System.IO.Path.Combine(full, "notes");
+        Directory.CreateDirectory(other);
+        var modified = System.IO.Path.Combine(game.Path, "LoadoutBackups", "MODIFIED", StampName(now.AddDays(-90)));
+        Directory.CreateDirectory(modified);
+
+        Assert.Equal(2, GameFileSaver.PruneFullBackups(game.Path, now, TimeSpan.FromDays(30)));
+        Assert.True(Directory.Exists(recent));
+        Assert.False(Directory.Exists(old));
+        Assert.False(Directory.Exists(older));
+        Assert.True(Directory.Exists(other));
+        Assert.True(Directory.Exists(modified));
+    }
+
+    [Fact]
+    public void PruneFullBackups_KeepsTheNewestEvenWhenItIsOld()
+    {
+        using var game = new GameFolder();
+        var now = Local(2026, 12, 6, 12, 0, 0);
+        var newest = System.IO.Path.Combine(game.Path, "LoadoutBackups", "FULL", StampName(now.AddDays(-60)));
+        var oldest = System.IO.Path.Combine(game.Path, "LoadoutBackups", "FULL", StampName(now.AddDays(-90)));
+        Directory.CreateDirectory(newest);
+        Directory.CreateDirectory(oldest);
+
+        Assert.Equal(1, GameFileSaver.PruneFullBackups(game.Path, now, TimeSpan.FromDays(30)));
+        Assert.True(Directory.Exists(newest));
+        Assert.False(Directory.Exists(oldest));
+    }
+
+    [Fact]
     public void Save_CharacterOnlyDoesNotChangeTheUiFile()
     {
         using var game = new GameFolder();

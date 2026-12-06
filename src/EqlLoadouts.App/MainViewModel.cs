@@ -349,6 +349,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SpellCatalog? _spellCatalog;
     private readonly Dictionary<string, Dictionary<string, int>> _powerCache = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, int> _spellPowers = new(StringComparer.OrdinalIgnoreCase);
+    private SpellbookExport? _spellbook;
     private CancellationTokenSource? _powerScan;
     private bool _powerScanReady;
     private bool _spellPowerScanning;
@@ -423,6 +424,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
         _logTail.Tick += (_, _) => ReadDirtyLogs();
         _gameStateCheck.Tick += (_, _) => CheckGameLeftWorld();
+        StartGameStatePoll();
         foreach (var scan in _store.LogScans())
         {
             _whoScans[scan.Path] = scan;
@@ -432,8 +434,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _gameDirectory = store.Current.GameDirectory;
         }
 
+        // A first run, or a folder the game was moved out of, looks for the game before asking.
+        string? foundFolder = null;
+        if (!GameFolderLocator.IsGameFolder(_gameDirectory) && GameFolderSearch.Find() is { } found)
+        {
+            foundFolder = found;
+            _gameDirectory = found;
+            _store.Current.GameDirectory = found;
+            _store.Save();
+        }
+
         ThemeManager.ThemeChanged += (_, _) => RefreshSocialCaptions();
         Discover();
+        if (foundFolder is not null)
+        {
+            Status = $"Found the EverQuest Legends folder at {foundFolder}. " + Status;
+        }
+
         LoadSpellIconSelection();
         if (SpellClassChoices.Count == 0)
         {
@@ -1634,6 +1651,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set => SetStackSpacingText(value, _store.Current.VerticalStackSpacing, _store.SetVerticalStackSpacing);
     }
 
+    /// <summary>How much better, in percent, a spell must be before Spell Upgrade offers it.</summary>
+    public int UpgradeMinimumGainPercent => _store.UpgradeMinimumGainPercent;
+
+    public string UpgradeMinimumGainText
+    {
+        get => UpgradeMinimumGainPercent.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            var text = (value ?? string.Empty).Trim().TrimEnd('%').Trim();
+            if ((int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed)
+                    || int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+                && Math.Clamp(parsed, 0, AppSettingsStore.MaxUpgradeMinimumGainPercent) != UpgradeMinimumGainPercent)
+            {
+                _store.SetUpgradeMinimumGainPercent(parsed);
+                QueueGemUpgrades();
+            }
+
+            Raise(nameof(UpgradeMinimumGainPercent));
+            Raise(nameof(UpgradeMinimumGainText));
+        }
+    }
+
     public string SectionFilter
     {
         get => _sectionFilter;
@@ -1825,7 +1864,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public int LayoutVersion
     {
         get => _layoutVersion;
-        private set => SetProperty(ref _layoutVersion, value);
+        private set
+        {
+            if (SetProperty(ref _layoutVersion, value))
+            {
+                UpdateLayoutIssues();
+            }
+        }
     }
 
     public bool ShowMissing
@@ -1989,6 +2034,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             Raise(nameof(CanDeleteSpellSet));
+            RaiseSpellSetTools();
             if (value is not null && _selectedSuggestion is not null)
             {
                 _selectedSuggestion = null;
@@ -3937,7 +3983,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     batch.Select(item => item.Write).ToList(),
                     DateTimeOffset.Now,
                     keepModifiedCopies: IsDebugBuild && _store.Current.SaveModifiedCopies);
-                RememberOwnStamps(last.WrittenFiles);
+                RememberOwnStamps(last);
                 if (!last.Success)
                 {
                     break;
@@ -3967,7 +4013,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             finally
             {
-                ReleaseOwnWrites(batch.Select(item => item.Write));
+                ReleaseOwnWrites(batch.Select(item => item.Write), last);
             }
         }
 
@@ -4021,8 +4067,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return SaveResult.Failed(Status);
         }
 
-        var result = GameFileSaver.WriteCopies(GameDirectory, copies, DateTimeOffset.Now);
+        var now = DateTimeOffset.Now;
+        var result = GameFileSaver.WriteCopies(GameDirectory, copies, now);
         Status = result.Message;
+        if (result.Success)
+        {
+            var pruned = GameFileSaver.PruneFullBackups(GameDirectory, now, GameFileSaver.FullBackupRetention);
+            if (pruned > 0)
+            {
+                Status += string.Create(
+                    CultureInfo.InvariantCulture,
+                    $" Removed {pruned} full backup(s) older than {GameFileSaver.FullBackupRetention.Days} days.");
+            }
+        }
+
         return result;
     }
 
@@ -4359,6 +4417,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void Discover()
     {
+        DropCampSave();
         ApplyClientResolution();
         WatchInventoryExports();
         WatchGameFiles();
@@ -4498,6 +4557,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplySelection(Action change)
     {
+        DropCampSave();
         _selectionDepth++;
         try
         {
@@ -4522,6 +4582,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(SelectedDestinationLoadout));
         Raise(nameof(DestinationLoadoutsEnabled));
         Raise(nameof(CanSaveLoadoutCopies));
+        Raise(nameof(CanOpenGameCharacter));
+        RaiseSpellSetTools();
         OptionsChanged?.Invoke();
     }
 
@@ -4765,6 +4827,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
             };
+            watcher.Filters.Add("*-Spellbook.txt");
             FileSystemEventHandler changed = (_, _) => _inventoryReload.Dispatcher.BeginInvoke(() =>
             {
                 _inventoryReload.Stop();
@@ -4773,6 +4836,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Created += changed;
             watcher.Changed += changed;
             watcher.Renamed += (sender, args) => changed(sender, args);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _inventoryWatcher = watcher;
         }
@@ -4794,6 +4858,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _externalReload.Stop();
         _logTail.Stop();
         _gameStateCheck.Stop();
+        _gameStatePoll.Stop();
         _inventoryWatcher?.Dispose();
         _gameWatcher?.Dispose();
         _logWatcher?.Dispose();
@@ -4819,6 +4884,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        StartGameWatcher();
+        WatchLogs();
+    }
+
+    private void StartGameWatcher()
+    {
+        _gameWatcher?.Dispose();
+        _gameWatcher = null;
         try
         {
             var watcher = new FileSystemWatcher(GameDirectory)
@@ -4830,6 +4903,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Changed += OnGamePathChanged;
             watcher.Created += OnGamePathChanged;
             watcher.Renamed += (_, args) => QueueGameChange(args.FullPath);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _gameWatcher = watcher;
         }
@@ -4837,8 +4911,64 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _gameWatcher = null;
         }
+    }
 
-        WatchLogs();
+    /// <summary>
+    /// A watcher raises Error when its buffer overflows or its folder goes away. Events may have been lost,
+    /// and after some errors it stops reporting, so it is started again and the loaded files are checked directly.
+    /// </summary>
+    private void OnWatcherError(object sender, ErrorEventArgs args)
+    {
+        var dispatcher = _externalReload.Dispatcher;
+        if (_disposed || dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        dispatcher.BeginInvoke(() => RecoverWatcher(sender));
+    }
+
+    private void RecoverWatcher(object sender)
+    {
+        if (_disposed || !Directory.Exists(GameDirectory))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, _gameWatcher))
+        {
+            StartGameWatcher();
+        }
+        else if (ReferenceEquals(sender, _logWatcher))
+        {
+            WatchLogs();
+        }
+        else if (ReferenceEquals(sender, _inventoryWatcher))
+        {
+            WatchInventoryExports();
+            _inventoryReload.Stop();
+            _inventoryReload.Start();
+            return;
+        }
+        else
+        {
+            // A watcher that was already replaced.
+            return;
+        }
+
+        foreach (var path in _files.Keys.ToList())
+        {
+            if (DiskNewerThanEditor(path))
+            {
+                NoteGameChange(path);
+            }
+        }
+
+        NoteGameChange(Path.Combine(GameDirectory, GameFolderWatch.ClientFileName));
+        if (ActiveWhoLogPath() is { } log && File.Exists(log))
+        {
+            MarkLogDirty(log);
+        }
     }
 
     private void WatchLogs()
@@ -4867,6 +4997,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             watcher.Changed += OnGamePathChanged;
             watcher.Created += OnGamePathChanged;
             watcher.Renamed += (_, args) => QueueGameChange(args.FullPath);
+            watcher.Error += OnWatcherError;
             watcher.EnableRaisingEvents = true;
             _logWatcher = watcher;
         }
@@ -5325,36 +5456,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ClearSpellOverwrites();
     }
 
-    /// <summary>Whether EverQuest is closed, at character select, or in the world, from its process and Logs\dbg.txt.</summary>
-    private GameState CurrentGameState()
-    {
-        var processes = System.Diagnostics.Process.GetProcessesByName("eqgame");
-        try
-        {
-            DateTime? started = null;
-            if (processes.Length == 1)
-            {
-                try
-                {
-                    started = processes[0].StartTime.ToUniversalTime();
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
-                {
-                    // Without a start time the log's age cannot be checked. It is read anyway.
-                }
-            }
-
-            return GameStateLog.Read(GameDirectory, processes.Length, started);
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
-        }
-    }
-
     private string? MatchLoadedPath(string changedPath)
     {
         if (_files.ContainsKey(changedPath))
@@ -5490,37 +5591,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ReleaseOwnWrites(IEnumerable<PendingFileWrite> writes)
+    /// <summary>
+    /// Ends suppression for these writes. The stamps come from the save itself, never from the file afterwards:
+    /// the game can write between the save's move and a later read, and that write must not count as the editor's.
+    /// </summary>
+    private void ReleaseOwnWrites(IEnumerable<PendingFileWrite> writes, SaveResult? result)
     {
         foreach (var write in writes)
         {
             _suppressedWrites.Remove(write.Path);
-            try
+            if (result is not null && result.WrittenStamps.TryGetValue(write.Path, out var stamp))
             {
-                if (File.Exists(write.Path))
-                {
-                    _ownWriteStamps[write.Path] = File.GetLastWriteTimeUtc(write.Path);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+                _ownWriteStamps[write.Path] = stamp;
             }
         }
     }
 
-    private void RememberOwnStamps(IReadOnlyList<string> paths)
+    private void RememberOwnStamps(SaveResult result)
     {
-        foreach (var path in paths)
+        foreach (var path in result.WrittenFiles)
         {
-            try
+            if (result.WrittenStamps.TryGetValue(path, out var stamp))
             {
-                if (File.Exists(path))
-                {
-                    _fileStamps[path] = File.GetLastWriteTimeUtc(path);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+                _fileStamps[path] = stamp;
             }
         }
     }
@@ -5549,6 +5642,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var viewed = ViewedLoadout;
         _inventory = viewed is null ? null : InventoryExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        ReloadSpellbook(viewed);
         foreach (var item in _sections)
         {
             item.Detail = item.Kind == LoadoutFileKind.Ui ? BagDetail(item.Name) : string.Empty;
@@ -5560,6 +5654,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (announce && _inventory is not null)
         {
             Status = $"Bag slots updated from {InventoryExport.FileName(viewed!.Id.Character, viewed.Id.Server)}.";
+        }
+    }
+
+    /// <summary>Reads the character's spellbook exports. Spell upgrades are searched again when the scribed spells change.</summary>
+    private void ReloadSpellbook(DiscoveredLoadout? viewed)
+    {
+        var book = viewed is null ? null : SpellbookExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        var changed = book?.WrittenAt != _spellbook?.WrittenAt || book?.Count != _spellbook?.Count;
+        _spellbook = book;
+        if (changed)
+        {
+            QueueGemUpgrades();
         }
     }
 
@@ -5727,6 +5833,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         ShowRaw = false;
         Raise(nameof(ShowInventoryReminder));
+        Raise(nameof(CheckForUpdates));
+        ShowNewerRelease(null);
+        _ = CheckForUpdatesAsync();
         Raise(nameof(ShowSaveCharacterSelectWarning));
         Raise(nameof(ShowRawKeys));
         Raise(nameof(SaveModifiedCopies));
@@ -5735,11 +5844,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(HorizontalStackSpacingText));
         Raise(nameof(VerticalStackSpacing));
         Raise(nameof(VerticalStackSpacingText));
+        Raise(nameof(UpgradeMinimumGainPercent));
+        Raise(nameof(UpgradeMinimumGainText));
+        QueueGemUpgrades();
         SectionRowsView.Refresh();
 
-        if (!string.Equals(_gameDirectory, LoadoutDiscovery.DefaultGameDirectory, StringComparison.OrdinalIgnoreCase))
+        var defaultFolder = GameFolderSearch.Find() ?? LoadoutDiscovery.DefaultGameDirectory;
+        if (!string.Equals(_gameDirectory, defaultFolder, StringComparison.OrdinalIgnoreCase))
         {
-            GameDirectory = LoadoutDiscovery.DefaultGameDirectory;
+            GameDirectory = defaultFolder;
         }
 
         _files.Clear();
@@ -8333,8 +8446,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return new SuggestedSpellPage(draft.Kind, KindName(draft.Kind), faces);
     }
 
-    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level)
+    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level, string upgradeGain = "")
     {
+        var details = SpellPresentation.Lines(spell, catalog.SpellLine(spell.Id), level, PowerRank(spell.Name));
+        if (upgradeGain.Length > 0)
+        {
+            details = [new SpellDetailLine("Upgrade", upgradeGain) { Emphasis = true }, .. details];
+        }
+
         var levels = string.Empty;
         if (spell.BestWithin(_loadoutClasses, level) is { } best)
         {
@@ -8359,7 +8478,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Description = SpellPresentation.Describe(spell, catalog.Description(spell.Id), level),
             EffectText = SpellPresentation.EffectText(spell, catalog, level, PowerRank(spell.Name)),
             EffectLines = SpellPresentation.EffectLines(spell, catalog, level, PowerRank(spell.Name)),
-            Details = SpellPresentation.Lines(spell, catalog.SpellLine(spell.Id), level, PowerRank(spell.Name)),
+            Details = details,
         };
     }
 
@@ -8512,9 +8631,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var classes = _loadoutClasses.ToArray();
         var level = CasterLevel();
+        var book = _spellbook;
+        var minimumGain = 1 + UpgradeMinimumGainPercent / 100d;
         var key = string.Create(
             CultureInfo.InvariantCulture,
-            $"{level}|{string.Join(",", classes)}|{string.Join(";", SpellRows.Select(row => row.Index + ":" + string.Join(",", row.Gems.Select(gem => gem.Value))))}");
+            $"{level}|{string.Join(",", classes)}|{book?.WrittenAt.Ticks ?? 0}:{book?.Count ?? 0}|{minimumGain}|{string.Join(";", SpellRows.Select(row => row.Index + ":" + string.Join(",", row.Gems.Select(gem => gem.Value))))}");
         if (key == _upgradeKey)
         {
             return;
@@ -8535,8 +8656,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         int PowerOf(SpellInfo spell) => powers.TryGetValue(spell.Name, out var rank) ? rank : 0;
         Task.Run(() =>
         {
-            var castable = catalog.UsableBy(classes, level).ToList();
-            var found = new Dictionary<int, Dictionary<int, int>>();
+            // With a spellbook export, only spells the character has scribed are offered. Without one, every usable spell is.
+            var castable = catalog.UsableBy(classes, level).Where(spell => book is null || book.Has(spell)).ToList();
+            var found = new Dictionary<int, Dictionary<int, (int SpellId, string Gain)>>();
             foreach (var (index, ids) in sets)
             {
                 var gems = new SpellInfo?[ids.Length];
@@ -8545,7 +8667,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     gems[slot] = catalog.TryGet(ids[slot], out var spell) ? spell : null;
                 }
 
-                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf))
+                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf, minimumGain, id => catalog.TryGet(id, out var proc) ? proc : null))
                 {
                     if (!found.TryGetValue(index, out var upgrades))
                     {
@@ -8553,7 +8675,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         found[index] = upgrades;
                     }
 
-                    upgrades[upgrade.GemNumber] = upgrade.Spell.Id;
+                    upgrades[upgrade.GemNumber] = (upgrade.Spell.Id, SpellUpgrades.Describe(upgrade.Gain, SpellScale.KindOf(upgrade.Spell, level)));
                 }
             }
 
@@ -8586,7 +8708,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    private void ApplyGemUpgrades(Dictionary<int, Dictionary<int, int>> found, SpellCatalog catalog, int level)
+    private void ApplyGemUpgrades(Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> found, SpellCatalog catalog, int level)
     {
         var icons = Icons();
         foreach (var row in SpellRows)
@@ -8596,10 +8718,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 ISpellDetails? face = null;
                 if (upgrades is not null
-                    && upgrades.TryGetValue(gem.Number, out var spellId)
-                    && catalog.TryGet(spellId.ToString(CultureInfo.InvariantCulture), out var spell))
+                    && upgrades.TryGetValue(gem.Number, out var upgrade)
+                    && catalog.TryGet(upgrade.SpellId.ToString(CultureInfo.InvariantCulture), out var spell))
                 {
-                    face = MakeFace(spell, gem.Number, catalog, icons, level);
+                    face = MakeFace(spell, gem.Number, catalog, icons, level, upgrade.Gain);
                 }
 
                 var previous = gem.Upgrade;
@@ -8610,6 +8732,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
         }
+
+        RaiseSpellSetTools();
     }
 
     private void ClearGemUpgrades()
@@ -8626,5 +8750,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
         }
+
+        RaiseSpellSetTools();
     }
 }

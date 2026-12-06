@@ -49,6 +49,9 @@ public sealed class AppSettings
 
     public bool ShowInventoryReminder { get; set; } = true;
 
+    /// <summary>When true, the editor asks GitHub for a newer release at startup. On unless the user turns it off.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>When true, Save does not remind the user to be at the character select screen.</summary>
     public bool HideSaveCharacterSelectWarning { get; set; }
 
@@ -72,6 +75,9 @@ public sealed class AppSettings
 
     /// <summary>Pixels left between windows when stacking up or down. 0 places the edges together.</summary>
     public int VerticalStackSpacing { get; set; }
+
+    /// <summary>How much better, in percent, a spell must be before it is offered as a gem upgrade. 0 through 100. Null is 5.</summary>
+    public int? UpgradeMinimumGainPercent { get; set; }
 
     /// <summary>0 is the Default texture set. 1, 2, or 3 are the Alternate sets. Null is Default.</summary>
     public int? SpellIconSet { get; set; }
@@ -417,6 +423,12 @@ public sealed class AppSettingsStore
         Save();
     }
 
+    public void SetCheckForUpdates(bool check)
+    {
+        Current.CheckForUpdates = check;
+        Save();
+    }
+
     public void SetHideSaveCharacterSelectWarning(bool hide)
     {
         Current.HideSaveCharacterSelectWarning = hide;
@@ -467,6 +479,20 @@ public sealed class AppSettingsStore
     public void SetVerticalStackSpacing(int pixels)
     {
         Current.VerticalStackSpacing = pixels;
+        Save();
+    }
+
+    public const int DefaultUpgradeMinimumGainPercent = 5;
+
+    public const int MaxUpgradeMinimumGainPercent = 100;
+
+    /// <summary>The saved minimum upgrade gain, clamped to 0 through 100. Missing is 5.</summary>
+    public int UpgradeMinimumGainPercent
+        => Math.Clamp(Current.UpgradeMinimumGainPercent ?? DefaultUpgradeMinimumGainPercent, 0, MaxUpgradeMinimumGainPercent);
+
+    public void SetUpgradeMinimumGainPercent(int percent)
+    {
+        Current.UpgradeMinimumGainPercent = Math.Clamp(percent, 0, MaxUpgradeMinimumGainPercent);
         Save();
     }
 

@@ -260,24 +260,23 @@
                 </ItemsControl>
             </Grid>
         </DataTemplate>
-        <Style x:Key="AdjustedValue" TargetType="TextBlock">
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Setter Property="Margin" Value="4,0,0,0"/>
+        <!-- The adjusted value as a Run, so it wraps with the value instead of sitting in a StackPanel that never wraps. -->
+        <Style x:Key="AdjustedRun" TargetType="Run">
+            <Setter Property="Text" Value="{Binding AdjustedText, Mode=OneWay}"/>
             <Style.Triggers>
+                <DataTrigger Binding="{Binding Tone}" Value="None">
+                    <Setter Property="Text" Value=""/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Tone}" Value="Mana">
-                    <Setter Property="Visibility" Value="Visible"/>
                     <Setter Property="Foreground" Value="#7EB6FF"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Tone}" Value="Time">
-                    <Setter Property="Visibility" Value="Visible"/>
                     <Setter Property="Foreground" Value="#5EE0D0"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Tone}" Value="Benefit">
-                    <Setter Property="Visibility" Value="Visible"/>
                     <Setter Property="Foreground" Value="#3DDC97"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Tone}" Value="Worse">
-                    <Setter Property="Visibility" Value="Visible"/>
                     <Setter Property="Foreground" Value="#E07070"/>
                 </DataTrigger>
             </Style.Triggers>
@@ -322,17 +321,53 @@
                 <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Details}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,1">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="108"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Label}" Foreground="{DynamicResource MutedBrush}"/>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Value}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                                    <TextBlock Text="{Binding AdjustedText}" Style="{StaticResource AdjustedValue}"/>
-                                </StackPanel>
-                            </Grid>
+                            <Border CornerRadius="4">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Margin" Value="0,1"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Emphasis}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource SelectionBrush}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                <Setter Property="BorderThickness" Value="3,0,0,0"/>
+                                                <Setter Property="Padding" Value="6,4"/>
+                                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="108"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label}" ToolTip="{Binding LabelTip}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Emphasis}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Emphasis}" Value="True">
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                        <Run Text="{Binding Value, Mode=OneWay}"/><Run Style="{StaticResource AdjustedRun}"/>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -342,10 +377,9 @@
                 <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding EffectLines}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,1">
-                                <TextBlock Text="{Binding Value}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                                <TextBlock Text="{Binding AdjustedText}" Style="{StaticResource AdjustedValue}"/>
-                            </StackPanel>
+                            <TextBlock Margin="0,1" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                                <Run Text="{Binding Value, Mode=OneWay}"/><Run Style="{StaticResource AdjustedRun}"/>
+                            </TextBlock>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -487,6 +521,9 @@
                                                Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                     <Separator Margin="0,12"/>
                                     <CheckBox Content="Show the inventory export reminder when the app starts" IsChecked="{Binding ShowInventoryReminder}"/>
+                                    <CheckBox Content="Check GitHub for a newer version when the app starts" Margin="0,8,0,0" IsChecked="{Binding CheckForUpdates}"/>
+                                    <TextBlock Text="On by default. When on, the editor asks GitHub for the latest release and shows a link when a newer one is out. Nothing else is sent."
+                                               Margin="2,4,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                     <UniformGrid Columns="2" Margin="0,12,0,0">
                                         <TextBox Style="{StaticResource LabeledTextBox}" Tag="Horizontal stack" Margin="0,0,8,0"
                                                  Text="{Binding HorizontalStackSpacingText, UpdateSourceTrigger=LostFocus}"/>
@@ -494,6 +531,11 @@
                                                  Text="{Binding VerticalStackSpacingText, UpdateSourceTrigger=LostFocus}"/>
                                     </UniformGrid>
                                     <TextBlock Text="Pixels between windows when you stack them. 0 places the frames together. Each value can be from 0 to 100."
+                                               Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                                    <TextBox Style="{StaticResource LabeledTextBox}" Tag="Minimum upgrade gain (%)" Margin="0,12,0,0" HorizontalAlignment="Left" MinWidth="160"
+                                             AutomationProperties.Name="Minimum upgrade gain in percent"
+                                             Text="{Binding UpgradeMinimumGainText, UpdateSourceTrigger=LostFocus}"/>
+                                    <TextBlock Text="How much better a spell must be before Spell Upgrade offers it. For damage and healing this compares output per second weighed against mana per second; for buffs and debuffs, effect strength and duration. Defaults to 5. Can be from 0 to 100."
                                                Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                     <StackPanel Visibility="{Binding IsDebugBuild, Converter={StaticResource BoolToVisible}}">
                                         <Separator Margin="0,12"/>
@@ -573,6 +615,23 @@
                         <Button Style="{StaticResource IconButton}" Content="&#xE7A6;" Click="Redo_Click" IsEnabled="{Binding CanRedo}"
                                 ToolTip="{Binding RedoTip}" ToolTipService.ShowOnDisabled="True"/>
                     </StackPanel>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource ChipButton}" Margin="0,0,8,0"
+                            Content="{Binding OpenGameCharacterText}" Click="OpenGameCharacter_Click"
+                            ToolTip="Switch the source to the character EverQuest last had in the world, on the loadout the game wrote last."
+                            Visibility="{Binding CanOpenGameCharacter, Converter={StaticResource BoolToVisible}}"/>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource ChipButton}" Margin="0,0,8,0"
+                            Foreground="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                            Content="{Binding NewerReleaseText}" Click="NewerRelease_Click"
+                            ToolTip="Open the latest release on GitHub."
+                            Visibility="{Binding HasNewerRelease, Converter={StaticResource BoolToVisible}}"/>
+                    <ContentControl DockPanel.Dock="Left" Style="{StaticResource AccentChip}" Margin="0,0,8,0"
+                                    Visibility="{Binding SaveWaitingForCamp, Converter={StaticResource BoolToVisible}}"
+                                    ToolTip="The save runs a few seconds after EverQuest reaches character select or closes. Changing the source or destination cancels it.">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding SaveWaitingText}" VerticalAlignment="Center"/>
+                            <Button Content="Cancel" Margin="8,0,0,0" Padding="6,0" FontSize="11" Click="CancelCampSave_Click"/>
+                        </StackPanel>
+                    </ContentControl>
                     <ProgressBar DockPanel.Dock="Left" Width="140" Height="8" Margin="0,0,12,0" VerticalAlignment="Center"
                                  Minimum="0" Maximum="1" Value="{Binding SpellPowerProgress, Mode=OneWay}"
                                  ToolTip="{Binding SpellPowerTip}"
@@ -595,6 +654,17 @@
                         <Button Style="{StaticResource ChipButton}" Foreground="{DynamicResource WarningBrush}" BorderBrush="{DynamicResource WarningBrush}"
                                 Content="Screen resolution not found" ToolTip="{Binding ScreenSizeHelp}" Click="LocateGameFolder_Click"
                                 Visibility="{Binding HasResolution, Converter={StaticResource InverseBoolToVisible}}"/>
+                        <Button Style="{StaticResource ChipButton}" Foreground="{DynamicResource WarningBrush}" BorderBrush="{DynamicResource WarningBrush}"
+                                Margin="10,0,0,0" Click="LayoutIssues_Click" AutomationProperties.Name="Layout warnings"
+                                Visibility="{Binding HasLayoutIssues, Converter={StaticResource BoolToVisible}}">
+                            <Button.ToolTip>
+                                <TextBlock Text="{Binding LayoutIssueTip}" TextWrapping="Wrap" MaxWidth="380"/>
+                            </Button.ToolTip>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding LayoutIssueText}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Separator Style="{StaticResource VerticalSeparator}"/>
                         <TextBlock Text="Snap to grid" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}"/>
                         <ComboBox Width="92" ItemsSource="{Binding SnapOptions}" SelectedItem="{Binding SelectedSnap}"
@@ -622,6 +692,33 @@
                             <TextBlock Text="{Binding BagSlotsText}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <ContentControl DockPanel.Dock="Right" Margin="12,0,0,0" AutomationProperties.Name="Game state">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl" BasedOn="{StaticResource Chip}">
+                                <Setter Property="Foreground" Value="{DynamicResource CopyBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource CopyBrush}"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="1.5"/>
+                                <Setter Property="Padding" Value="10,3"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding GameStateWarns}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}"/>
+                                        <Setter Property="Background" Value="{DynamicResource WarningBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ContentControl.Style>
+                        <ContentControl.ToolTip>
+                            <TextBlock Text="{Binding GameStateTip}" TextWrapping="Wrap" MaxWidth="360"/>
+                        </ContentControl.ToolTip>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="9" Height="9" Margin="0,0,7,0" VerticalAlignment="Center"
+                                     Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ContentControl}}"/>
+                            <TextBlock Text="{Binding GameStateText}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ContentControl>
                     <Grid Margin="4,0,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -1047,6 +1144,18 @@
                                                         ToolTip="Add an empty spell set. Save to write it to the loadout file."/>
                                                 <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="Spell sets"/>
                                             </DockPanel>
+                                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                                <Button Content="Upgrade all" Padding="10,2" Margin="0,0,8,0"
+                                                        Click="UpgradeAll_Click" IsEnabled="{Binding CanUpgradeAll}"
+                                                        ToolTip="{Binding UpgradeAllTip}" ToolTipService.ShowOnDisabled="True"/>
+                                                <Button Content="Duplicate set" Padding="10,2" Margin="0,0,8,0"
+                                                        Click="DuplicateSpellSet_Click" IsEnabled="{Binding CanDuplicateSpellSet}"
+                                                        ToolTip="Copy the selected spell set to a new set in this loadout, under a name you choose. Save to write it."
+                                                        ToolTipService.ShowOnDisabled="True"/>
+                                                <Button Content="Copy to destination" Padding="10,2"
+                                                        Click="CopySpellSetToDestination_Click" IsEnabled="{Binding CanCopySpellSetToDestination}"
+                                                        ToolTip="{Binding CopySpellSetTip}" ToolTipService.ShowOnDisabled="True"/>
+                                            </WrapPanel>
                                             <CheckBox DockPanel.Dock="Top" Content="Show unused spell sets" IsChecked="{Binding ShowAllSpells}"
                                                       VerticalAlignment="Center" Margin="0,0,0,8"/>
                                             <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0"

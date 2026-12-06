@@ -35,6 +35,19 @@ public enum SpellValueTone
 public readonly record struct SpellDetailLine(string Label, string Value, string Adjusted = "", SpellValueTone Tone = SpellValueTone.None)
 {
     public string AdjustedText => Adjusted.Length == 0 ? string.Empty : " (" + Adjusted + ")";
+
+    /// <summary>Set on a line that should stand out, such as the upgrade summary.</summary>
+    public bool Emphasis { get; init; }
+
+    /// <summary>The spelled-out name for an abbreviated label, shown on hover. Null when the label needs none.</summary>
+    public string? LabelTip => Label switch
+    {
+        "DPS" => "Damage per second",
+        "HPS" => "Healing per second",
+        "MPS" => "Mana per second",
+        "Upgrade" => "How this spell compares to the spell in the selected gem",
+        _ => null,
+    };
 }
 
 /// <summary>Turns a spell's file fields and dbstr blurb into the text shown in the details column.</summary>
@@ -585,6 +598,13 @@ public static partial class SpellPresentation
         return true;
     }
 
+    /// <summary>
+    /// Effects whose amount is a strength that can be compared between spells: health, stun length, and the stats,
+    /// armor, resists, attack speed, movement, and mana the spell window names. Other amounts, such as a proc's spell id, are not.
+    /// </summary>
+    public static bool IsMeasuredEffect(int spa)
+        => spa is 0 or 21 or 79 or 100 || EffectNames.ContainsKey(spa);
+
     private static string? AttributeSentence(int spa, int amount)
     {
         if (!EffectNames.TryGetValue(spa, out var effect) || amount == 0)
@@ -731,6 +751,16 @@ public static partial class SpellPresentation
         var scaled = power > 0 ? SpellUpgrades.PerSecond(spell, level, power) : rate;
         var tone = scaled > rate ? SpellValueTone.Benefit : scaled < rate ? SpellValueTone.Worse : SpellValueTone.None;
         Add(lines, label, FormatRate(rate), scaled == rate ? string.Empty : FormatRate(scaled), tone);
+
+        var mana = SpellUpgrades.ManaPerSecond(spell, level, 0);
+        if (mana <= 0)
+        {
+            return;
+        }
+
+        var scaledMana = power > 0 ? SpellUpgrades.ManaPerSecond(spell, level, power) : mana;
+        var manaTone = scaledMana < mana ? SpellValueTone.Mana : scaledMana > mana ? SpellValueTone.Worse : SpellValueTone.None;
+        Add(lines, "MPS", FormatRate(mana), scaledMana == mana ? string.Empty : FormatRate(scaledMana), manaTone);
     }
 
     private static string FormatRate(double rate)
@@ -1033,6 +1063,39 @@ public static partial class SpellPresentation
     private static partial Regex SlotToken();
 
     private const int WeaponProc = 85;
+
+    /// <summary>Effects that cast another spell when the target attacks or is hit: melee, ranged, and defensive procs.</summary>
+    public static bool IsProcEffect(int spa) => spa is WeaponProc or 201 or 323 or 419;
+
+    /// <summary>A proc slot: which spell it casts, and the rate modifier from the slot's second value (0 is the normal rate).</summary>
+    public readonly record struct ProcEffect(int Spa, int SpellId, int RateModifier);
+
+    public static IReadOnlyList<ProcEffect> Procs(SpellInfo spell)
+    {
+        var procs = new List<ProcEffect>();
+        if (spell.Casting.Effects.Length == 0)
+        {
+            return procs;
+        }
+
+        foreach (var part in spell.Casting.Effects.Split('$'))
+        {
+            var bits = part.Split('|');
+            if (bits.Length < 4
+                || !int.TryParse(bits[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var spa)
+                || !IsProcEffect(spa)
+                || !int.TryParse(bits[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+                || id <= 0)
+            {
+                continue;
+            }
+
+            var rate = int.TryParse(bits[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var modifier) ? modifier : 0;
+            procs.Add(new ProcEffect(spa, id, rate));
+        }
+
+        return procs;
+    }
 
     private sealed record EffectSlot(int Slot, int Spa, int Base, int Max, int Calc);
 }

@@ -87,7 +87,7 @@ public sealed partial class MainViewModel
         var newText = disk.Document.Write();
         var write = new PendingFileWrite(notice.Path, newText, disk.Encoding);
         SuppressOwnWrites([write]);
-        SaveResult result;
+        SaveResult? result = null;
         try
         {
             result = GameFileSaver.Save(
@@ -99,12 +99,12 @@ public sealed partial class MainViewModel
             // looking like a game update, unless a game update is already held and still needs a refresh.
             if (!_heldGameChanges.Contains(notice.Path))
             {
-                RememberOwnStamps(result.WrittenFiles);
+                RememberOwnStamps(result);
             }
         }
         finally
         {
-            ReleaseOwnWrites([write]);
+            ReleaseOwnWrites([write], result);
         }
 
         if (!result.Success)
