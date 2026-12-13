@@ -101,6 +101,7 @@ public static partial class HotButtonText
     /// <paramref name="gems"/> supplies the memorized spell for an H button, which the game also saves without a label.
     /// <paramref name="abilities"/> supplies the alternate-ability name for an E button that is not a social.
     /// <paramref name="spells"/> supplies the name and icon for a P button, whose number is a spell id.
+    /// <paramref name="race"/> is the character's race from /who, which renames some skills, such as Tail Rake for an Iksar.
     /// </summary>
     public static IReadOnlyList<HotbarFace> ReadPage(
         IniSection? hotbar,
@@ -108,7 +109,8 @@ public static partial class HotButtonText
         int page,
         IReadOnlyList<HotbarGem>? gems = null,
         Func<int, string?>? abilities = null,
-        Func<int, HotbarGem?>? spells = null)
+        Func<int, HotbarGem?>? spells = null,
+        string? race = null)
     {
         var socialBySlot = SocialButtons.ForDisplay(socials).ToDictionary(slot => (slot.Page, slot.Slot));
         var faces = new HotbarFace[ButtonsPerBar];
@@ -139,7 +141,7 @@ public static partial class HotButtonText
                     text = referenced;
                 }
             }
-            else if (text.Length == 0 && TryUnnamed(raw, abilities, out var unnamed))
+            else if (text.Length == 0 && TryUnnamed(raw, abilities, race, out var unnamed))
             {
                 text = unnamed;
             }
@@ -196,7 +198,7 @@ public static partial class HotButtonText
     }
 
     /// <summary>Attack, command, skill, and ability buttons are saved with an empty label. A label the player typed still wins.</summary>
-    private static bool TryUnnamed(string value, Func<int, string?>? abilities, out string name)
+    private static bool TryUnnamed(string value, Func<int, string?>? abilities, string? race, out string name)
     {
         name = string.Empty;
         if (!TryButtonId(value, out var kind, out var id) || kind is not ('B' or 'G' or 'J' or 'E'))
@@ -208,7 +210,7 @@ public static partial class HotButtonText
         {
             'B' => AbilityNames.Weapon(id),
             'G' => AbilityNames.Command(id),
-            'J' => AbilityNames.Skill(id),
+            'J' => AbilityNames.Skill(id, race),
             'E' => abilities?.Invoke(id),
             _ => null,
         };

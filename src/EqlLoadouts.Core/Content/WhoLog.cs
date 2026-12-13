@@ -7,6 +7,9 @@ namespace EqlLoadouts.Core.Content;
 public sealed record WhoSighting(IReadOnlyList<int> Classes, int Level, DateTime LastSeen, int Count)
 {
     public string ClassText => CharacterClasses.Format(Classes);
+
+    /// <summary>The race in parentheses after the name, such as "Iksar", or null when the line had none.</summary>
+    public string? Race { get; init; }
 }
 
 /// <summary>The result of reading a log up to <see cref="Length"/> bytes, so a later scan can read only what was appended.</summary>
@@ -134,14 +137,34 @@ public static class WhoLog
         return level;
     }
 
+    /// <summary>The race from the newest /who that showed one, whatever the classes. Null when no /who showed a race.</summary>
+    public static string? RaceFor(IEnumerable<WhoSighting> sightings)
+    {
+        WhoSighting? newest = null;
+        foreach (var sighting in sightings)
+        {
+            if (sighting.Race is { Length: > 0 } && (newest is null || sighting.LastSeen > newest.LastSeen))
+            {
+                newest = sighting;
+            }
+        }
+
+        return newest?.Race;
+    }
+
     public static IReadOnlyList<WhoSighting> Merge(IReadOnlyList<WhoSighting> earlier, IReadOnlyList<WhoSighting> later)
     {
         var merged = earlier.ToDictionary(sighting => sighting.ClassText, StringComparer.Ordinal);
         foreach (var sighting in later)
         {
-            merged[sighting.ClassText] = merged.TryGetValue(sighting.ClassText, out var known)
-                ? (sighting.LastSeen >= known.LastSeen ? sighting : known) with { Count = known.Count + sighting.Count }
-                : sighting;
+            if (!merged.TryGetValue(sighting.ClassText, out var known))
+            {
+                merged[sighting.ClassText] = sighting;
+                continue;
+            }
+
+            var (newer, older) = sighting.LastSeen >= known.LastSeen ? (sighting, known) : (known, sighting);
+            merged[sighting.ClassText] = newer with { Count = known.Count + sighting.Count, Race = newer.Race ?? older.Race };
         }
 
         return merged.Values.OrderByDescending(sighting => sighting.LastSeen).ToList();
@@ -152,7 +175,7 @@ public static class WhoLog
     {
         var needle = $"] {character} ";
         var pattern = new Regex(
-            $@"^\[(?<time>[^\]]+)\]\s+(?:\S+\s+)?\[(?<level>\d+) (?<classes>[A-Z]{{3}}(?:/[A-Z]{{3}}){{0,2}})\] {Regex.Escape(character)} ",
+            $@"^\[(?<time>[^\]]+)\]\s+(?:\S+\s+)?\[(?<level>\d+) (?<classes>[A-Z]{{3}}(?:/[A-Z]{{3}}){{0,2}})\] {Regex.Escape(character)} (?:\((?<race>[^)]+)\))?",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var sightings = new Dictionary<string, WhoSighting>(StringComparer.Ordinal);
         foreach (var line in lines)
@@ -176,12 +199,13 @@ public static class WhoLog
                 continue;
             }
 
+            var race = match.Groups["race"] is { Success: true } group && group.Value.Trim() is { Length: > 0 } named ? named : null;
             var key = CharacterClasses.Format(classes);
             sightings[key] = sightings.TryGetValue(key, out var known)
                 ? seen >= known.LastSeen
-                    ? new WhoSighting(classes, level, seen, known.Count + 1)
+                    ? new WhoSighting(classes, level, seen, known.Count + 1) { Race = race ?? known.Race }
                     : known with { Count = known.Count + 1 }
-                : new WhoSighting(classes, level, seen, 1);
+                : new WhoSighting(classes, level, seen, 1) { Race = race };
         }
 
         return sightings.Values.OrderByDescending(sighting => sighting.LastSeen).ToList();

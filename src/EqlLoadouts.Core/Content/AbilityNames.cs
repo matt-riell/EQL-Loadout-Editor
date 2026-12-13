@@ -19,8 +19,20 @@ public static class AbilityNames
         _ => null,
     };
 
-    public static string? Skill(int id)
+    /// <summary>Skill 21 is Dragon Punch, which the game names Tail Rake for an Iksar.</summary>
+    public const int DragonPunch = 21;
+
+    /// <summary>
+    /// The skill or innate ability name. <paramref name="race"/> is the character's race from /who, if known:
+    /// an Iksar sees Tail Rake in place of Dragon Punch. With no race known, the default name is used.
+    /// </summary>
+    public static string? Skill(int id, string? race = null)
     {
+        if (id == DragonPunch && string.Equals(race?.Trim(), "Iksar", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Tail Rake";
+        }
+
         if ((uint)id < (uint)Skills.Length && Skills[id] is { Length: > 0 } skill)
         {
             return skill;

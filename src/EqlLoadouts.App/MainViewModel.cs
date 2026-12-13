@@ -740,6 +740,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private WhoScan? CombinedWhoScan(LoadoutId id) => CombinedWhoScan(id.Character, id.Server);
 
+    /// <summary>The shown character's race from its newest /who, or an alias's. Null when no /who has shown one.</summary>
+    private string? ViewedRace()
+        => ViewedLoadout is { } shown && CombinedWhoScan(shown.Id) is { } scan ? WhoLog.RaceFor(scan.Sightings) : null;
+
+    /// <summary>Redraws hotbar buttons whose names depend on race, such as Tail Rake, when a /who first shows or changes the race.</summary>
+    private void RefreshRaceNames(string? before)
+    {
+        if (string.Equals(before, ViewedRace(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (ShowHotbar)
+        {
+            FillHotbarPage();
+        }
+
+        RebuildCanvas();
+    }
+
     /// <summary>True when every log read for this character, and its aliases, has been read to its end.</summary>
     private bool WhoScanIsCurrent(LoadoutId id)
     {
@@ -1249,7 +1269,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         return;
                     }
 
+                    var raceBefore = ViewedRace();
                     _whoScans[path] = scan;
+                    if (!ReferenceEquals(scan, previous) && IsViewedLog(path))
+                    {
+                        RefreshRaceNames(raceBefore);
+                    }
+
                     if (!ReferenceEquals(scan, previous))
                     {
                         _store.SaveLogCursor(scan);
@@ -6776,7 +6802,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SelectedHotbarPage,
             MemorizedGems(),
             Abilities().ButtonName,
-            SpellButton);
+            SpellButton,
+            ViewedRace());
         for (var slot = 1; slot <= 12; slot++)
         {
             var row = new HotbarRow(SelectedHotbarPage, slot, section, MarkEdited);
@@ -7537,6 +7564,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var race = ViewedRace();
         var chatWindows = ChatLayout.Read(document.Find("ChatManager"));
         var layouts = ActiveLayout.Read(document, _skinName);
         var windows = new List<LayoutWindow>();
@@ -7601,7 +7629,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     page: 1,
                     MemorizedGems(),
                     Abilities().ButtonName,
-                    SpellButton);
+                    SpellButton,
+                    race);
             }
             else if (StanceBars.IsWindow(section.Name))
             {

@@ -165,6 +165,48 @@ public class SpellUpgradeRankingTests
         Assert.False(book.Has("No Level"));
     }
 
+    /// <summary>
+    /// After Rulers of Kunark a real NEC export has 1,167 lines, with levels up to 65 and 781 lines at level 255.
+    /// This book is several times larger, read from a file, with every spell kept and no cap on size or level.
+    /// </summary>
+    [Fact]
+    public void A_large_spellbook_export_is_read_whole()
+    {
+        string[] real =
+        [
+            "1\tBurst of Flame",
+            "1\tCavorting Bones",
+            "51\tDread of Night",
+            "51\tEnsnare",
+            "255\tZephyr: Toxxulia",
+            "255\tZephyr: West Commons",
+        ];
+        var generated = Enumerable.Range(1, 5000)
+            .Select(index => string.Create(CultureInfo.InvariantCulture, $"{(index % 10 == 0 ? 255 : 1 + (index % 65))}\tSpell {index:D4}"));
+        var lines = real.Concat(generated).Concat(["60\tSpell 0001", "60\tBURST OF FLAME"]).ToArray();
+        var folder = Path.Combine(Path.GetTempPath(), "eql-spellbook-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllLines(Path.Combine(folder, "Lodark_rivervale-NEC-Spellbook.txt"), lines);
+
+            var book = SpellbookExport.TryLoad(folder, "Lodark", "rivervale");
+
+            Assert.NotNull(book);
+            Assert.Equal(5006, book.Count);
+            Assert.True(book.Has("Burst of Flame"));
+            Assert.True(book.Has("Dread of Night"));
+            Assert.True(book.Has("Zephyr: West Commons"));
+            Assert.True(book.Has("Spell 0001"));
+            Assert.True(book.Has("Spell 5000"));
+            Assert.False(book.Has("Spell 5001"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void Every_class_export_for_the_character_counts_and_other_characters_do_not()
     {
