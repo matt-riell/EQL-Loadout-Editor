@@ -161,7 +161,7 @@ public sealed class AppSettingsStore
 {
     public const int MinCharacterLevel = 1;
 
-    public const int MaxCharacterLevel = 125;
+    public const int MaxCharacterLevel = SpellCatalog.MaxCharacterLevel;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 

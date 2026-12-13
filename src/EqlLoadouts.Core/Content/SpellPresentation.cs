@@ -123,7 +123,7 @@ public static partial class SpellPresentation
     {
         var casting = spell.Casting;
         var lines = new List<SpellDetailLine>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         var kind = SpellScale.KindOf(spell, level);
         power = Math.Clamp(power, 0, SpellPower.MaxRank);
         var usable = spell.UsableBy();
@@ -233,7 +233,7 @@ public static partial class SpellPresentation
         var lines = new List<SpellDetailLine>();
         var sentences = new List<SpellDetailLine>();
         var links = new List<int>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         power = Math.Clamp(power, 0, SpellPower.MaxRank);
         foreach (var slot in Slots(spell.Casting.Effects))
         {
@@ -302,7 +302,7 @@ public static partial class SpellPresentation
         var blocks = new List<string>();
         var sentences = new List<string>();
         var links = new List<int>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         foreach (var slot in Slots(spell.Casting.Effects))
         {
             if (slot.Spa == WeaponProc && slot.Base > 0)
@@ -662,7 +662,7 @@ public static partial class SpellPresentation
         // The spell window prints the duration at the character's level. A loadout does not store
         // that level, so an unknown level uses the cap. The scribe level (38 for a shaman slow)
         // prints 02:06 where a level 50 window shows 02:42 and a level 40 window shows 02:12.
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         return TimeFromTicks(Ticks(level, spell.DurationFormula, spell.Duration));
     }
 

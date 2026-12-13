@@ -1039,13 +1039,13 @@ public sealed class SpellRow : ObservableObject
     public IReadOnlyList<int> Classes { get; private set; }
 
     /// <summary>Character level used to scale spell duration and effects. The level cap when /who has not reported one.</summary>
-    public int CasterLevel { get; private set; } = SpellCatalog.MaxSearchLevel;
+    public int CasterLevel { get; private set; } = SpellCatalog.MaxCharacterLevel;
 
     public void SetCasterLevel(int level)
     {
         if (level < 1)
         {
-            level = SpellCatalog.MaxSearchLevel;
+            level = SpellCatalog.MaxCharacterLevel;
         }
 
         if (CasterLevel == level)

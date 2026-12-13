@@ -172,8 +172,14 @@ public sealed class SpellCatalog
 {
     public const string FileName = "spells_us.txt";
 
-    /// <summary>Spell search only lists spells a selected class can use at this level or below.</summary>
+    /// <summary>
+    /// Spell search only lists spells a selected class can use at this level or below. It is above
+    /// <see cref="MaxCharacterLevel"/> because Rulers of Kunark scrolls for levels 51 to 60 already drop.
+    /// </summary>
     public const int MaxSearchLevel = 60;
+
+    /// <summary>The Rulers of Kunark level cap. A character, a loadout, or a /who line can be level 1 to this.</summary>
+    public const int MaxCharacterLevel = 55;
 
     private const int RangeField = 4;
     private const int AreaRangeField = 5;

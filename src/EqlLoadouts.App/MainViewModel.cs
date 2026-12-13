@@ -355,8 +355,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _spellPowerScanning;
     private double _spellPowerProgress;
     private string _spellPowerTip = "Reading the character log";
-    private string _suggestionLevelText = "60";
-    private int _suggestionLevel = SpellCatalog.MaxSearchLevel;
+    private string _suggestionLevelText = "55";
+    private int _suggestionLevel = SpellCatalog.MaxCharacterLevel;
     private bool _suggestionLevelEdited;
     private bool _syncingLevel;
     private string _advisorKey = string.Empty;
@@ -2282,7 +2282,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             _suggestionLevelEdited = true;
-            if (int.TryParse(_suggestionLevelText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level is >= 1 and <= 125)
+            if (int.TryParse(_suggestionLevelText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level is >= MinCharacterLevel and <= MaxCharacterLevel)
             {
                 _suggestionLevel = level;
                 QueueAdvisor();
@@ -7102,7 +7102,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (_whoPath is null || ViewedLoadout is not { } shown || CombinedWhoScan(shown.Id) is not { } scan || scan.Sightings.Count == 0)
         {
-            return SpellCatalog.MaxSearchLevel;
+            return SpellCatalog.MaxCharacterLevel;
         }
 
         WhoSighting? match = null;
@@ -7119,7 +7119,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var level = (match ?? scan.Sightings[0]).Level;
-        return level is >= 1 and <= 125 ? level : SpellCatalog.MaxSearchLevel;
+        return level is >= MinCharacterLevel and <= MaxCharacterLevel ? level : SpellCatalog.MaxCharacterLevel;
     }
 
     private void ApplyCasterLevel()

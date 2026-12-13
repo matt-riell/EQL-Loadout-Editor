@@ -78,6 +78,26 @@ public class SpellCatalogTests
         Assert.True(catalog.ClassHasSpells(Necromancer));
     }
 
+    /// <summary>
+    /// The Rulers of Kunark level cap is 55, but scrolls for levels 51 to 60 already drop. Search lists them all,
+    /// while a character at the cap can only use spells up to 55.
+    /// </summary>
+    [Fact]
+    public void Characters_stop_at_55_while_search_reaches_60()
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse(
+        [
+            FullSpellLine(300, "Cap Bolt", 1, 0, 0, 0, (Necromancer, 55)),
+            FullSpellLine(301, "Future Bolt", 1, 0, 0, 0, (Necromancer, 58)),
+        ]);
+
+        Assert.Equal(55, SpellCatalog.MaxCharacterLevel);
+        Assert.True(SpellCatalog.MaxCharacterLevel < SpellCatalog.MaxSearchLevel);
+        Assert.Equal([300], catalog.UsableBy([Necromancer], SpellCatalog.MaxCharacterLevel).Select(spell => spell.Id));
+        Assert.Equal([301, 300], catalog.SearchForClasses("Bolt", [Necromancer], SpellCatalog.MaxSearchLevel, int.MaxValue).Select(spell => spell.Id));
+    }
+
     [Fact]
     public void A_ranked_spell_is_usable_at_its_effective_level()
     {
