@@ -87,7 +87,15 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="SpellDetailCard" TargetType="Border" BasedOn="{StaticResource SpellCardChrome}"/>
+        <Style x:Key="SpellDetailCard" TargetType="Border" BasedOn="{StaticResource SpellCardChrome}">
+            <Style.Triggers>
+                <!-- An upgrade that isn't in the spellbook: a red tint that reads on both themes. -->
+                <DataTrigger Binding="{Binding NotScribed}" Value="True">
+                    <Setter Property="Background" Value="#33E15D5D"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="SectionListItem" TargetType="ListBoxItem" BasedOn="{StaticResource ModernListItem}">
             <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}"/>
         </Style>
@@ -312,9 +320,25 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                            <TextBlock Text="{Binding PanelLevel}" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Margin="0,1,0,0"
-                                       Visibility="{Binding PanelLevel, Converter={StaticResource StringToVisible}}"/>
+                            <WrapPanel Margin="0,1,0,0">
+                                <TextBlock Text="{Binding PanelLevel}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"
+                                           Visibility="{Binding PanelLevel, Converter={StaticResource StringToVisible}}"/>
+                                <TextBlock Text=" · NOT IN SPELLBOOK" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource DangerBrush}">
+                                    <!-- Hidden unless NotScribed is true, so an empty panel (no spell) doesn't show it. -->
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding NotScribed}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </WrapPanel>
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -1421,7 +1445,7 @@
                                                                                                 <DataTrigger Binding="{Binding HasLevels}" Value="True">
                                                                                                     <Setter Property="Visibility" Value="Visible"/>
                                                                                                 </DataTrigger>
-                                                                                                <DataTrigger Binding="{Binding HasUpgrade}" Value="True">
+                                                                                                <DataTrigger Binding="{Binding HasAnyUpgrade}" Value="True">
                                                                                                     <Setter Property="Visibility" Value="Visible"/>
                                                                                                 </DataTrigger>
                                                                                             </Style.Triggers>
@@ -1442,17 +1466,22 @@
                                                                                         </TextBlock.Style>
                                                                                     </TextBlock>
                                                                                     <Border Margin="6,0,0,0" VerticalAlignment="Center" Cursor="Hand" Tag="SpellUpgrade"
-                                                                                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                                                                                            CornerRadius="9" Padding="6,0" MinHeight="18"
+                                                                                            BorderThickness="1" CornerRadius="9" Padding="6,0" MinHeight="18"
+                                                                                            ToolTip="{Binding UpgradeTip}"
                                                                                             MouseEnter="SpellUpgrade_Enter" MouseLeave="SpellUpgrade_Leave"
                                                                                             MouseLeftButtonUp="SpellUpgrade_Click">
                                                                                         <Border.Style>
                                                                                             <Style TargetType="Border">
                                                                                                 <Setter Property="Visibility" Value="Collapsed"/>
                                                                                                 <Setter Property="Background" Value="Transparent"/>
+                                                                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                                                                                 <Style.Triggers>
-                                                                                                    <DataTrigger Binding="{Binding HasUpgrade}" Value="True">
+                                                                                                    <DataTrigger Binding="{Binding HasAnyUpgrade}" Value="True">
                                                                                                         <Setter Property="Visibility" Value="Visible"/>
+                                                                                                    </DataTrigger>
+                                                                                                    <!-- Red: the only upgrade isn't scribed, so a click selects the gem instead of placing it. -->
+                                                                                                    <DataTrigger Binding="{Binding UpgradeIsUnscribed}" Value="True">
+                                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
                                                                                                     </DataTrigger>
                                                                                                     <Trigger Property="IsMouseOver" Value="True">
                                                                                                         <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
@@ -1460,7 +1489,8 @@
                                                                                                 </Style.Triggers>
                                                                                             </Style>
                                                                                         </Border.Style>
-                                                                                        <TextBlock Text="Upgrade" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                                                        <TextBlock Text="Upgrade" FontSize="11" VerticalAlignment="Center"
+                                                                                                   Foreground="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=Border}}"/>
                                                                                     </Border>
                                                                                 </StackPanel>
                                                                             </StackPanel>
@@ -1538,10 +1568,31 @@
                                                     <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="Spell Upgrade"/>
                                                 </StackPanel>
                                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                    <ContentControl Content="{Binding DisplayedSpellUpgrade}"
-                                                                    ContentTemplate="{StaticResource SpellDetailTemplate}"
-                                                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
-                                                                    Focusable="False" IsTabStop="False"/>
+                                                    <!-- One sub-panel per kind of upgrade. A sub-panel with nothing to show is hidden. -->
+                                                    <StackPanel>
+                                                        <Border CornerRadius="6" Padding="8" Margin="0,0,0,8" BorderThickness="1"
+                                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                                Visibility="{Binding HasScribedUpgrade, Converter={StaticResource BoolToVisible}}">
+                                                            <StackPanel>
+                                                                <TextBlock FontWeight="SemiBold" Text="{Binding ScribedUpgradeTitle}" Margin="0,0,0,6"/>
+                                                                <ContentControl Content="{Binding DisplayedSpellUpgrade}"
+                                                                                ContentTemplate="{StaticResource SpellDetailTemplate}"
+                                                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
+                                                                                Focusable="False" IsTabStop="False"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <Border CornerRadius="6" Padding="8" Margin="0,0,0,8" BorderThickness="1"
+                                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                                Visibility="{Binding HasUnscribedUpgrade, Converter={StaticResource BoolToVisible}}">
+                                                            <StackPanel>
+                                                                <TextBlock FontWeight="SemiBold" Text="Not in your spellbook" Margin="0,0,0,6"/>
+                                                                <ContentControl Content="{Binding DisplayedUnscribedUpgrade}"
+                                                                                ContentTemplate="{StaticResource SpellDetailTemplate}"
+                                                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
+                                                                                Focusable="False" IsTabStop="False"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </StackPanel>
                                                 </ScrollViewer>
                                             </DockPanel>
                                             <Button Style="{StaticResource SpellPanelRail}"

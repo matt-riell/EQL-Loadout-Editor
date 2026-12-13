@@ -60,6 +60,59 @@ public class SpellUpgradeTests
     }
 
     [Fact]
+    public void A_ranked_spell_is_offered_at_its_effective_level()
+    {
+        var spirit = Nuke(525, "Drain Spirit", 314, line: 7, resist: 1, shaman: 255, necro: 39);
+        var soul = Nuke(447, "Drain Soul", 406, line: 7, resist: 1, shaman: 255, necro: 48);
+
+        Assert.Empty(SpellUpgrades.Find([spirit], [spirit, soul], [Necromancer], 43, _ => 0));
+
+        // Drain Soul X needs level 48 - 5 = 43.
+        var upgrade = Assert.Single(SpellUpgrades.Find([spirit], [spirit, soul], [Necromancer], 43, spell => spell.Id == 447 ? 10 : 0));
+        Assert.Equal(447, upgrade.Spell.Id);
+    }
+
+    [Fact]
+    public void An_unscribed_spell_is_offered_only_when_it_beats_every_scribed_one()
+    {
+        var spirit = Nuke(525, "Drain Spirit", 314, line: 7, resist: 1, shaman: 255, necro: 39);
+        var soul = Nuke(447, "Drain Soul", 406, line: 7, resist: 1, shaman: 255, necro: 48);
+        SpellInfo[] usable = [spirit, soul];
+
+        // Only Drain Spirit is scribed: no normal upgrade, and Drain Soul is shown as not scribed.
+        Assert.Empty(SpellUpgrades.Find([spirit], [spirit], [Necromancer], 50, _ => 0));
+        var missing = Assert.Single(SpellUpgrades.FindUnscribed([spirit], usable, spell => spell.Id == 525, [Necromancer], 50, _ => 0));
+        Assert.Equal(447, missing.Spell.Id);
+
+        // Both scribed: Drain Soul is the normal upgrade, so nothing unscribed is shown.
+        Assert.Empty(SpellUpgrades.FindUnscribed([spirit], usable, _ => true, [Necromancer], 50, _ => 0));
+    }
+
+    [Fact]
+    public void A_gem_can_have_a_scribed_and_an_unscribed_upgrade_at_once()
+    {
+        // Shaped like Zenator at level 60: Scourge -> Plague (scribed) -> Pox of Bertoxxulous (not scribed).
+        var scourge = Nuke(600, "Scourge", 200, line: 9, resist: 1, shaman: 255, necro: 34);
+        var plague = Nuke(601, "Plague", 300, line: 9, resist: 1, shaman: 255, necro: 44);
+        var pox = Nuke(602, "Pox of Bertoxxulous", 450, line: 9, resist: 1, shaman: 255, necro: 55);
+        SpellInfo[] usable = [scourge, plague, pox];
+        bool Scribed(SpellInfo spell) => spell.Id != 602;
+
+        var scribed = Assert.Single(SpellUpgrades.Find([scourge], usable.Where(Scribed).ToList(), [Necromancer], 60, _ => 0));
+        Assert.Equal(601, scribed.Spell.Id);
+
+        var unscribed = Assert.Single(SpellUpgrades.FindUnscribed([scourge], usable, Scribed, [Necromancer], 60, _ => 0));
+        Assert.Equal(602, unscribed.Spell.Id);
+    }
+
+    [Fact]
+    public void Rank_eleven_keeps_scaling_past_rank_ten()
+    {
+        Assert.True(SpellScale.Mana(1000, 11, SpellScale.Kind.Heal) < SpellScale.Mana(1000, 10, SpellScale.Kind.Heal));
+        Assert.True(SpellScale.Grow(1000, 11, 6) > SpellScale.Grow(1000, 10, 6));
+    }
+
+    [Fact]
     public void A_later_line_spell_with_less_damage_per_second_is_not_an_upgrade()
     {
         var spirit = Nuke(525, "Drain Spirit", 314, line: 7, resist: 1, shaman: 255, necro: 39);

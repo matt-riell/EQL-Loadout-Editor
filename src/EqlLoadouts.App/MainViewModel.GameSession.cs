@@ -40,6 +40,10 @@ public partial class MainViewModel
                     lines.Add(_gameSession.State == GameState.InWorld
                         ? $"Character: {character}"
                         : $"Last character in the world: {character}");
+                    if (_gameSession.Server is { } aliasServer && _aliases.IsAlias(character, aliasServer))
+                    {
+                        lines.Add($"Alias of {_aliases.CharacterFor(character, aliasServer)}");
+                    }
                 }
 
                 if (_gameSession.Server is { } server)
@@ -198,17 +202,21 @@ public partial class MainViewModel
         }
 
         Raise(nameof(CanOpenGameCharacter));
-        Status = $"Opened {choice.Character} on {FormatServerName(choice.Server!)}, the character in EverQuest.";
+        Status = _gameSession.Character is { } playing && !string.Equals(playing, choice.Character, StringComparison.OrdinalIgnoreCase)
+            ? $"Opened {choice.Character} on {FormatServerName(choice.Server!)}. {playing}, its alias, is in EverQuest."
+            : $"Opened {choice.Character} on {FormatServerName(choice.Server!)}, the character in EverQuest.";
         return true;
     }
 
     private ServerChoice? GameCharacterChoice()
     {
-        if (_gameSession.Character is not { } character || _gameSession.Server is not { } server)
+        if (_gameSession.Character is not { } name || _gameSession.Server is not { } server)
         {
             return null;
         }
 
+        // An alias in the world is its character: the editor opens the character's loadouts.
+        var character = _aliases.CharacterFor(name, server);
         return SourceServers.FirstOrDefault(item => !item.AllServers
             && string.Equals(item.Character, character, StringComparison.OrdinalIgnoreCase)
             && string.Equals(item.Server, server, StringComparison.OrdinalIgnoreCase));

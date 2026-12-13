@@ -137,12 +137,19 @@ public sealed class SpellInfo
 
     /// <summary>The listed class at or below <paramref name="maxLevel"/> that learns this spell latest.</summary>
     public (int Class, int Level)? BestWithin(IReadOnlyList<int> classes, int maxLevel)
+        => BestWithin(classes, maxLevel, 0);
+
+    /// <summary>
+    /// As <see cref="BestWithin(IReadOnlyList{int}, int)"/>, but the cap is checked against the level this rank needs.
+    /// The level returned is still the base level; <see cref="SpellPower.ClassLevel"/> applies the rank for display.
+    /// </summary>
+    public (int Class, int Level)? BestWithin(IReadOnlyList<int> classes, int maxLevel, int power)
     {
         var bestClass = -1;
         var bestLevel = -1;
         foreach (var classIndex in classes)
         {
-            if (LevelFor(classIndex) is not { } level || level > maxLevel || level <= bestLevel)
+            if (LevelFor(classIndex) is not { } level || SpellPower.EffectiveLevel(level, power) > maxLevel || level <= bestLevel)
             {
                 continue;
             }
@@ -166,7 +173,7 @@ public sealed class SpellCatalog
     public const string FileName = "spells_us.txt";
 
     /// <summary>Spell search only lists spells a selected class can use at this level or below.</summary>
-    public const int MaxSearchLevel = 50;
+    public const int MaxSearchLevel = 60;
 
     private const int RangeField = 4;
     private const int AreaRangeField = 5;
@@ -250,6 +257,13 @@ public sealed class SpellCatalog
 
     /// <summary>Spells one of <paramref name="classes"/> can cast at <paramref name="maxLevel"/> or below. The spell book leaves category -1 out.</summary>
     public IEnumerable<SpellInfo> UsableBy(IReadOnlyList<int> classes, int maxLevel)
+        => UsableBy(classes, maxLevel, null);
+
+    /// <summary>
+    /// As <see cref="UsableBy(IReadOnlyList{int}, int)"/>, but a ranked spell counts at its effective level,
+    /// so a rank X spell that needs level 48 is usable at level 43.
+    /// </summary>
+    public IEnumerable<SpellInfo> UsableBy(IReadOnlyList<int> classes, int maxLevel, Func<SpellInfo, int>? power)
     {
         var indexes = ClassIndexes(classes);
         if (indexes.Count == 0 || maxLevel < 1)
@@ -259,7 +273,7 @@ public sealed class SpellCatalog
 
         foreach (var spell in _spells.Values)
         {
-            if (IsOffered(spell) && UsableWithinCap(spell, indexes, maxLevel))
+            if (IsOffered(spell) && UsableWithinCap(spell, indexes, maxLevel, power?.Invoke(spell) ?? 0))
             {
                 yield return spell;
             }
@@ -600,8 +614,9 @@ public sealed class SpellCatalog
     /// A number such as "1" matches that level. Any other text matches the name, and two or more characters also match the category, subcategory, or damage.
     /// Results follow the active sort. Level uses the other order as the tiebreaker, and name does the reverse.
     /// Spells the spell book does not file (category -1) are left out.
+    /// With <paramref name="power"/>, a ranked spell is matched, filtered and sorted by the level its rank needs.
     /// </summary>
-    public IReadOnlyList<SpellInfo> SearchForClasses(string? text, IReadOnlyList<int>? classes, int maxLevel, int limit, bool levelDescending = true, bool nameAscending = true, bool levelFirst = true)
+    public IReadOnlyList<SpellInfo> SearchForClasses(string? text, IReadOnlyList<int>? classes, int maxLevel, int limit, bool levelDescending = true, bool nameAscending = true, bool levelFirst = true, Func<SpellInfo, int>? power = null)
     {
         if (limit <= 0 || maxLevel < 1)
         {
@@ -615,10 +630,11 @@ public sealed class SpellCatalog
             return [];
         }
 
-        Comparison<SpellInfo> compare = (left, right) => CompareForClasses(left, right, indexes, maxLevel, levelDescending, nameAscending, levelFirst);
+        int Rank(SpellInfo spell) => power?.Invoke(spell) ?? 0;
+        Comparison<SpellInfo> compare = (left, right) => CompareForClasses(left, right, indexes, maxLevel, levelDescending, nameAscending, levelFirst, Rank);
         if (query.Length == 0)
         {
-            return Collect(spell => UsableWithinCap(spell, indexes, maxLevel), limit, compare);
+            return Collect(spell => UsableWithinCap(spell, indexes, maxLevel, Rank(spell)), limit, compare);
         }
 
         if (IsLevelQuery(query, out var level))
@@ -628,7 +644,7 @@ public sealed class SpellCatalog
                 return [];
             }
 
-            return Collect(spell => HasClassLevel(spell, indexes, level), limit, compare);
+            return Collect(spell => HasClassLevel(spell, indexes, level, Rank(spell)), limit, compare);
         }
 
         var prefix = new List<SpellInfo>();
@@ -636,7 +652,7 @@ public sealed class SpellCatalog
         var described = new List<SpellInfo>();
         foreach (var spell in _spells.Values)
         {
-            if (!IsOffered(spell) || !UsableWithinCap(spell, indexes, maxLevel))
+            if (!IsOffered(spell) || !UsableWithinCap(spell, indexes, maxLevel, Rank(spell)))
             {
                 continue;
             }
@@ -669,9 +685,9 @@ public sealed class SpellCatalog
         return results;
     }
 
-    private static int CompareForClasses(SpellInfo left, SpellInfo right, IReadOnlyList<int> classes, int maxLevel, bool levelDescending, bool nameAscending, bool levelFirst)
+    private static int CompareForClasses(SpellInfo left, SpellInfo right, IReadOnlyList<int> classes, int maxLevel, bool levelDescending, bool nameAscending, bool levelFirst, Func<SpellInfo, int> power)
     {
-        var byLevel = HighestLevel(left, classes, maxLevel).CompareTo(HighestLevel(right, classes, maxLevel));
+        var byLevel = HighestLevel(left, classes, maxLevel, power(left)).CompareTo(HighestLevel(right, classes, maxLevel, power(right)));
         if (levelDescending)
         {
             byLevel = -byLevel;
@@ -691,12 +707,14 @@ public sealed class SpellCatalog
         return byName != 0 ? byName : byLevel;
     }
 
-    private static int HighestLevel(SpellInfo spell, IReadOnlyList<int> classes, int maxLevel)
+    private static int HighestLevel(SpellInfo spell, IReadOnlyList<int> classes, int maxLevel, int power = 0)
     {
         var best = 0;
         foreach (var index in classes)
         {
-            if (spell.LevelFor(index) is { } level && level <= maxLevel && level > best)
+            if (spell.LevelFor(index) is { } baseLevel
+                && SpellPower.EffectiveLevel(baseLevel, power) is var level
+                && level <= maxLevel && level > best)
             {
                 best = level;
             }
@@ -812,11 +830,11 @@ public sealed class SpellCatalog
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out level) && level >= 1;
     }
 
-    private static bool HasClassLevel(SpellInfo spell, IReadOnlyList<int> classes, int level)
+    private static bool HasClassLevel(SpellInfo spell, IReadOnlyList<int> classes, int level, int power = 0)
     {
         foreach (var index in classes)
         {
-            if (spell.LevelFor(index) == level)
+            if (spell.LevelFor(index) is { } baseLevel && SpellPower.EffectiveLevel(baseLevel, power) == level)
             {
                 return true;
             }
@@ -839,11 +857,11 @@ public sealed class SpellCatalog
         return best;
     }
 
-    private static bool UsableWithinCap(SpellInfo spell, IReadOnlyList<int> classes, int maxLevel)
+    private static bool UsableWithinCap(SpellInfo spell, IReadOnlyList<int> classes, int maxLevel, int power = 0)
     {
         foreach (var index in classes)
         {
-            if (spell.LevelFor(index) is { } level && level <= maxLevel)
+            if (spell.LevelFor(index) is { } level && SpellPower.EffectiveLevel(level, power) <= maxLevel)
             {
                 return true;
             }

@@ -62,7 +62,7 @@ public static class SpellUpgrades
         for (var index = 0; index < gems.Count; index++)
         {
             var current = gems[index];
-            if (current is null || ScribeLevel(current, classes, level) is not { } currentLevel)
+            if (current is null || ScribeLevel(current, classes, level, power(current)) is not { } currentLevel)
             {
                 continue;
             }
@@ -74,6 +74,22 @@ public static class SpellUpgrades
 
         return Assign(options);
     }
+
+    /// <summary>
+    /// The upgrades <see cref="Find"/> picks from every usable spell, kept only where the pick isn't scribed.
+    /// A gem gets one only when the best spell for it is missing from the book; when the best is scribed,
+    /// the normal upgrade already offers it.
+    /// </summary>
+    public static IReadOnlyList<GemUpgrade> FindUnscribed(
+        IReadOnlyList<SpellInfo?> gems,
+        IReadOnlyList<SpellInfo> usable,
+        Func<SpellInfo, bool> scribed,
+        IReadOnlyList<int> classes,
+        int level,
+        Func<SpellInfo, int> power,
+        double minimumGain = MinimumGain,
+        Func<int, SpellInfo?>? lookup = null)
+        => Find(gems, usable, classes, level, power, minimumGain, lookup).Where(upgrade => !scribed(upgrade.Spell)).ToList();
 
     /// <summary>
     /// Each gem takes its first choice that no other gem has taken. When two gems want the same spell,
@@ -175,7 +191,7 @@ public static class SpellUpgrades
                 || AddsHarm(current, candidate, level)
                 || AddsIllusion(current, candidate, level)
                 || LosesEffect(current, candidate, level, lookup)
-                || ScribeLevel(candidate, classes, level) is not { } scribe
+                || ScribeLevel(candidate, classes, level, power(candidate)) is not { } scribe
                 || scribe <= currentLevel)
             {
                 continue;
@@ -254,7 +270,7 @@ public static class SpellUpgrades
                 || AddsHarm(current, candidate, level)
                 || AddsIllusion(current, candidate, level)
                 || LosesEffect(current, candidate, level, lookup)
-                || ScribeLevel(candidate, classes, level) is not { } scribe)
+                || ScribeLevel(candidate, classes, level, power(candidate)) is not { } scribe)
             {
                 continue;
             }
@@ -760,16 +776,22 @@ public static class SpellUpgrades
             return milliseconds / 1000d;
         }
 
-        var percent = 100 - cutPerRank * Math.Clamp(rank, 0, 10);
+        var percent = 100 - cutPerRank * Math.Clamp(rank, 0, SpellPower.MaxRank);
         return milliseconds * percent / 100d / 1000d;
     }
 
-    private static int? ScribeLevel(SpellInfo spell, IReadOnlyList<int> classes, int level)
+    /// <summary>
+    /// The lowest base level among the classes that can use the spell at <paramref name="level"/>.
+    /// A ranked spell is usable at its effective level, but the base level still orders a spell line.
+    /// </summary>
+    private static int? ScribeLevel(SpellInfo spell, IReadOnlyList<int> classes, int level, int power)
     {
         int? scribe = null;
         foreach (var index in classes)
         {
-            if (spell.LevelFor(index) is { } required && required <= level && (scribe is null || required < scribe))
+            if (spell.LevelFor(index) is { } required
+                && SpellPower.EffectiveLevel(required, power) <= level
+                && (scribe is null || required < scribe))
             {
                 scribe = required;
             }

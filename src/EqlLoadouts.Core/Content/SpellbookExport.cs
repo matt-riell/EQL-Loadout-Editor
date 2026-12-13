@@ -28,6 +28,10 @@ public sealed class SpellbookExport
     public static string FilePattern(string character, string server) => $"{character}_{server}-*Spellbook.txt";
 
     public static SpellbookExport? TryLoad(string? gameDirectory, string character, string server)
+        => TryLoad(gameDirectory, [character], server);
+
+    /// <summary>A character and its aliases share one spellbook, so the exports under every name are combined.</summary>
+    public static SpellbookExport? TryLoad(string? gameDirectory, IReadOnlyList<string> characters, string server)
     {
         if (string.IsNullOrWhiteSpace(gameDirectory) || !Directory.Exists(gameDirectory))
         {
@@ -36,25 +40,28 @@ public sealed class SpellbookExport
 
         try
         {
-            var prefix = $"{character}_{server}-";
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var newest = DateTime.MinValue;
             var any = false;
-            foreach (var path in Directory.EnumerateFiles(gameDirectory, FilePattern(character, server)))
+            foreach (var character in characters)
             {
-                var file = Path.GetFileName(path);
-                if (!file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                    || !file.EndsWith("Spellbook.txt", StringComparison.OrdinalIgnoreCase))
+                var prefix = $"{character}_{server}-";
+                foreach (var path in Directory.EnumerateFiles(gameDirectory, FilePattern(character, server)))
                 {
-                    continue;
-                }
+                    var file = Path.GetFileName(path);
+                    if (!file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        || !file.EndsWith("Spellbook.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
-                any = true;
-                names.UnionWith(Parse(File.ReadLines(path), DateTime.MinValue)._names);
-                var written = File.GetLastWriteTime(path);
-                if (written > newest)
-                {
-                    newest = written;
+                    any = true;
+                    names.UnionWith(Parse(File.ReadLines(path), DateTime.MinValue)._names);
+                    var written = File.GetLastWriteTime(path);
+                    if (written > newest)
+                    {
+                        newest = written;
+                    }
                 }
             }
 

@@ -184,7 +184,7 @@ public class CasterClassPredictionTests
     [Fact]
     public void EarlierClass_BeatsOneThatLearnsTheSpellAfterTheSearchCap()
     {
-        var catalog = Catalog(Spell(1, "Complete Heal", skill: 5, (Cleric, 39), (Paladin, 60)));
+        var catalog = Catalog(Spell(1, "Complete Heal", skill: 5, (Cleric, 39), (Paladin, 65)));
 
         Assert.Equal([Cleric], CasterClassPrediction.Predict(catalog, [Set(1, [" 1 "])]));
     }
@@ -194,7 +194,7 @@ public class CasterClassPredictionTests
     {
         var catalog = Catalog(
             Spell(1, "Minor Healing", skill: 5, (Cleric, 1)),
-            Spell(2, "Color Skew", skill: 18, (Enchanter, 60)));
+            Spell(2, "Color Skew", skill: 18, (Enchanter, 65)));
 
         Assert.False(catalog.ClassHasSpells(Enchanter));
         Assert.Equal([Cleric], CasterClassPrediction.Predict(catalog, [Set(1, ["1"]), Set(9, ["2"])]));

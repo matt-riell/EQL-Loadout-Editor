@@ -25,6 +25,44 @@ public sealed class InventoryExport
 
     public static string FileName(string character, string server) => $"{character}_{server}-Inventory.txt";
 
+    /// <summary>
+    /// A character and its aliases carry the same items, so the newest export under any of the names is the current one.
+    /// Returns the name whose export is newest, or null when none has one.
+    /// </summary>
+    public static string? NewestOwner(string? gameDirectory, IReadOnlyList<string> characters, string server)
+    {
+        if (string.IsNullOrWhiteSpace(gameDirectory))
+        {
+            return null;
+        }
+
+        string? owner = null;
+        var newest = DateTime.MinValue;
+        foreach (var character in characters)
+        {
+            try
+            {
+                var path = Path.Combine(gameDirectory, FileName(character, server));
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                var written = File.GetLastWriteTimeUtc(path);
+                if (owner is null || written > newest)
+                {
+                    owner = character;
+                    newest = written;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return owner;
+    }
+
     public static InventoryExport? TryLoad(string? gameDirectory, string character, string server)
     {
         if (string.IsNullOrWhiteSpace(gameDirectory))

@@ -675,10 +675,15 @@ public interface ISpellDetails
     string PanelLevel { get; }
 
     bool IsUnusable { get; }
+
+    /// <summary>True for an upgrade the spellbook export does not list: its header is tinted red and tagged NOT IN SPELLBOOK.</summary>
+    bool NotScribed { get; }
 }
 
 public sealed class SpellSearchHit : ISpellDetails
 {
+    public bool NotScribed => false;
+
     public const string DragFormat = "EqlLoadoutSpellId";
 
     public SpellSearchHit(int id, string name, string classLevel, bool unusable, ImageSource? icon, string description, string effectText, IReadOnlyList<SpellDetailLine> details, IReadOnlyList<SpellDetailLine>? effectLines = null)
@@ -700,7 +705,7 @@ public sealed class SpellSearchHit : ISpellDetails
 
     public ImageSource? Icon { get; }
 
-    /// <summary>The selected class at level 50 or below that learns this spell latest, e.g. "ENC 44".</summary>
+    /// <summary>The selected class at level 60 or below that learns this spell latest, e.g. "ENC 44".</summary>
     public string ClassLevel { get; }
 
     public string PanelLevel => ClassLevel;
@@ -720,6 +725,8 @@ public sealed class SpellSearchHit : ISpellDetails
 
 public sealed class SpellGem : ObservableObject, ISpellDetails
 {
+    public bool NotScribed => false;
+
     private readonly SpellRow _row;
     private readonly SpellCatalog _catalog;
     private SpellIcons _icons;
@@ -785,6 +792,44 @@ public sealed class SpellGem : ObservableObject, ISpellDetails
         _upgrade = upgrade;
         Raise(nameof(Upgrade));
         Raise(nameof(HasUpgrade));
+        RaiseCapsule();
+    }
+
+    /// <summary>The Upgrade capsule shows for either kind of upgrade.</summary>
+    public bool HasAnyUpgrade => _upgrade is not null || _unscribedUpgrade is not null;
+
+    /// <summary>True when the only upgrade isn't scribed: the capsule turns red and selects the gem instead of placing the spell.</summary>
+    public bool UpgradeIsUnscribed => _upgrade is null && _unscribedUpgrade is not null;
+
+    public string UpgradeTip => _upgrade is { } upgrade
+        ? "Upgrade to " + upgrade.Name
+        : _unscribedUpgrade is { } unscribed ? unscribed.Name + " is not in your spellbook" : string.Empty;
+
+    private void RaiseCapsule()
+    {
+        Raise(nameof(HasAnyUpgrade));
+        Raise(nameof(UpgradeIsUnscribed));
+        Raise(nameof(UpgradeTip));
+    }
+
+    private ISpellDetails? _unscribedUpgrade;
+
+    /// <summary>
+    /// A stronger spell than both this gem and <see cref="Upgrade"/> that the spellbook export doesn't list.
+    /// It is shown, not applied, since the game won't load a spell that isn't scribed.
+    /// </summary>
+    public ISpellDetails? UnscribedUpgrade => _unscribedUpgrade;
+
+    public void SetUnscribedUpgrade(ISpellDetails? upgrade)
+    {
+        if (ReferenceEquals(_unscribedUpgrade, upgrade))
+        {
+            return;
+        }
+
+        _unscribedUpgrade = upgrade;
+        Raise(nameof(UnscribedUpgrade));
+        RaiseCapsule();
     }
 
     public string SpellName => IsEmpty
@@ -808,17 +853,20 @@ public sealed class SpellGem : ObservableObject, ISpellDetails
 
     public string ResolvedName => _catalog.TryGetName(_value, out var name) ? name : string.Empty;
 
-    /// <summary>The loadout class at level 50 or below that learns this spell latest, e.g. "ENC 44".</summary>
+    /// <summary>
+    /// The loadout class at level 60 or below that learns this spell latest, e.g. "ENC 44".
+    /// A ranked spell shows the level it needs at that rank, so Togor's Insects X reads "SHM 33".
+    /// </summary>
     public string LoadoutLevels
     {
         get
         {
-            if (Spell?.BestWithin(_row.Classes, SpellCatalog.MaxSearchLevel) is not { } best)
+            if (Spell is not { } spell || spell.BestWithin(_row.Classes, SpellCatalog.MaxSearchLevel, _row.PowerRank(spell.Name)) is not { } best)
             {
                 return string.Empty;
             }
 
-            return $"{CharacterClasses.Codes[best.Class]} {best.Level}";
+            return SpellPower.ClassLevel(best.Class, best.Level, _row.PowerRank(spell.Name));
         }
     }
 
@@ -837,10 +885,10 @@ public sealed class SpellGem : ObservableObject, ISpellDetails
     /// <summary>Mana, times, resist, and the other lines shown in the details column.</summary>
     public IReadOnlyList<SpellDetailLine> Details => Listed is { } spell ? SpellPresentation.Lines(spell, _catalog.SpellLine(spell.Id), _row.CasterLevel, _row.PowerRank(spell.Name)) : [];
 
-    /// <summary>True when the loadout's classes are known and none of them can use this spell at level 50 or below.</summary>
+    /// <summary>True when the loadout's classes are known and none of them can use this spell at level 60 or below.</summary>
     public bool IsUnusable => Spell is { } spell
         && _row.Classes.Count > 0
-        && spell.BestWithin(_row.Classes, SpellCatalog.MaxSearchLevel) is null;
+        && spell.BestWithin(_row.Classes, SpellCatalog.MaxSearchLevel, _row.PowerRank(spell.Name)) is null;
 
     public string UsableTip
     {
@@ -884,6 +932,7 @@ public sealed class SpellGem : ObservableObject, ISpellDetails
         Raise(nameof(Icon));
         RaiseClasses();
         SetUpgrade(null);
+        SetUnscribedUpgrade(null);
         return true;
     }
 
@@ -906,6 +955,8 @@ public sealed class SpellGem : ObservableObject, ISpellDetails
     {
         Raise(nameof(SpellName));
         Raise(nameof(Name));
+        Raise(nameof(LoadoutLevels));
+        Raise(nameof(PanelLevel));
         Raise(nameof(Description));
         Raise(nameof(EffectText));
         Raise(nameof(EffectLines));

@@ -3,10 +3,26 @@ namespace EqlLoadouts.Core.Content;
 /// <summary>Spell power from "You begin casting" lines. The latest cast wins. A name that is itself a spell stays at power 0.</summary>
 public static class SpellPower
 {
-    private static readonly string[] Romans = ["X", "IX", "VIII", "VII", "VI", "V", "IV", "III", "II", "I"];
+    /// <summary>Highest spell power. Rulers of Kunark added rank XI.</summary>
+    public const int MaxRank = 11;
+
+    private static readonly string[] Romans = ["XI", "X", "IX", "VIII", "VII", "VI", "V", "IV", "III", "II", "I"];
 
     public static string DisplayName(string spellName, int power)
         => power <= 0 ? spellName : spellName + " " + Roman(power);
+
+    /// <summary>
+    /// The level a ranked spell needs: one level lower for every two ranks, rounded down.
+    /// Invoke Death at level 48 and rank X needs level 43.
+    /// </summary>
+    public static int EffectiveLevel(int baseLevel, int power)
+        => baseLevel <= 0 ? baseLevel : Math.Max(1, baseLevel - Math.Clamp(power, 0, MaxRank) / 2);
+
+    /// <summary>A class and the level it needs at this rank, as gem rows show it: "SHM 33" for Togor's Insects X.</summary>
+    public static string ClassLevel(int classIndex, int baseLevel, int power)
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{CharacterClasses.Codes[classIndex]} {EffectiveLevel(baseLevel, power)}");
 
     public static string Roman(int power) => power switch
     {
@@ -20,6 +36,7 @@ public static class SpellPower
         8 => "VIII",
         9 => "IX",
         10 => "X",
+        11 => "XI",
         _ => string.Empty,
     };
 
@@ -123,6 +140,63 @@ public static class SpellPower
         }
     }
 
+    /// <summary>
+    /// Reads the logs of a character and its aliases. They are one character, and a rank only goes up,
+    /// so each spell keeps the highest rank found in any of them. Null when none could be read.
+    /// </summary>
+    public static Dictionary<string, int>? ReadFiles(IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> names, IProgress<(long Read, long Length)>? progress, CancellationToken cancellation)
+    {
+        var lengths = paths.Select(path =>
+        {
+            try
+            {
+                return File.Exists(path) ? new FileInfo(path).Length : 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return 0;
+            }
+        }).ToList();
+        var total = lengths.Sum();
+        long done = 0;
+        Dictionary<string, int>? merged = null;
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var offset = done;
+            var length = lengths[i];
+            var step = progress is null ? null : new SyncProgress(pair => progress.Report((offset + Math.Min(pair.Read, length), total)));
+            var powers = ReadFile(paths[i], names, step, cancellation);
+            done += length;
+            if (powers is null)
+            {
+                continue;
+            }
+
+            merged = merged is null ? powers : Combine(merged, powers);
+        }
+
+        return merged;
+    }
+
+    /// <summary>Keeps the higher rank of each spell.</summary>
+    public static Dictionary<string, int> Combine(Dictionary<string, int> into, IReadOnlyDictionary<string, int> from)
+    {
+        foreach (var (name, power) in from)
+        {
+            if (!into.TryGetValue(name, out var known) || power > known)
+            {
+                into[name] = power;
+            }
+        }
+
+        return into;
+    }
+
+    private sealed class SyncProgress(Action<(long Read, long Length)> report) : IProgress<(long Read, long Length)>
+    {
+        public void Report((long Read, long Length) value) => report(value);
+    }
+
     private static bool TryTakeCast(string line, out string spoken)
     {
         const string Marker = "You begin casting ";
@@ -154,6 +228,7 @@ public static class SpellPower
         "VIII" => 8,
         "IX" => 9,
         "X" => 10,
+        "XI" => 11,
         _ => 0,
     };
 }

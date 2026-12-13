@@ -27,6 +27,38 @@ public class SpellPowerTests
     }
 
     [Fact]
+    public void Rank_XI_is_read_and_named()
+    {
+        Assert.True(SpellPower.TryParseCast("Frenzied Spirit XI", Names, out var name, out var rank));
+        Assert.Equal("Frenzied Spirit", name);
+        Assert.Equal(11, rank);
+        Assert.Equal("Frenzied Spirit XI", SpellPower.DisplayName("Frenzied Spirit", 11));
+        Assert.Equal(11, SpellPower.MaxRank);
+    }
+
+    [Theory]
+    [InlineData(48, 10, 43)] // Invoke Death X in the game's spell window: NEC(48) (43).
+    [InlineData(15, 8, 11)]
+    [InlineData(48, 11, 43)]
+    [InlineData(48, 9, 44)]
+    [InlineData(48, 1, 48)]
+    [InlineData(48, 0, 48)]
+    [InlineData(3, 10, 1)]
+    public void A_ranked_spell_needs_one_level_less_for_every_two_ranks(int baseLevel, int power, int effective)
+    {
+        Assert.Equal(effective, SpellPower.EffectiveLevel(baseLevel, power));
+    }
+
+    [Theory]
+    [InlineData(9, 38, 10, "SHM 33")] // Togor's Insects X.
+    [InlineData(9, 38, 0, "SHM 38")]
+    [InlineData(10, 48, 11, "NEC 43")]
+    public void A_gem_row_shows_the_level_a_ranked_spell_needs(int classIndex, int baseLevel, int power, string expected)
+    {
+        Assert.Equal(expected, SpellPower.ClassLevel(classIndex, baseLevel, power));
+    }
+
+    [Fact]
     public void A_name_that_is_not_a_spell_is_ignored()
     {
         Assert.False(SpellPower.TryParseCast("Not A Spell III", Names, out _, out _));

@@ -1057,26 +1057,40 @@ public partial class MainWindow : Window
 
     private void SpellUpgrade_Enter(object sender, MouseEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: SpellGem { Upgrade: { } upgrade } })
+        if (sender is FrameworkElement { DataContext: SpellGem { HasAnyUpgrade: true } gem })
         {
-            _viewModel.HoverUpgrade(upgrade);
+            _viewModel.HoverUpgrade(gem);
         }
     }
 
+    /// <summary>
+    /// Places the scribed upgrade. A red capsule, whose only upgrade isn't scribed, selects the gem instead,
+    /// so the spell can be swapped for another one by hand.
+    /// </summary>
     private void SpellUpgrade_Click(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: SpellGem gem })
+        if (sender is not FrameworkElement { DataContext: SpellGem gem })
+        {
+            return;
+        }
+
+        if (gem.HasUpgrade)
         {
             _viewModel.ApplyGemUpgrade(gem);
-            e.Handled = true;
         }
+        else
+        {
+            _viewModel.SelectedGem = gem;
+        }
+
+        e.Handled = true;
     }
 
     private void SpellUpgrade_Leave(object sender, MouseEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: SpellGem { Upgrade: { } upgrade } })
+        if (sender is FrameworkElement { DataContext: SpellGem gem })
         {
-            _viewModel.ClearUpgradeHover(upgrade);
+            _viewModel.ClearUpgradeHover(gem);
         }
     }
 
