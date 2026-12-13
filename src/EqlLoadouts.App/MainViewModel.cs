@@ -622,10 +622,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            var raceBefore = ViewedRace();
             _store.SetLabel(viewed.Id, value);
             RefreshOptionText();
             Raise(nameof(ClassSummary));
             ApplyClasses();
+            RefreshRaceNames(raceBefore);
         }
     }
 
@@ -740,11 +742,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private WhoScan? CombinedWhoScan(LoadoutId id) => CombinedWhoScan(id.Character, id.Server);
 
-    /// <summary>The shown character's race from its newest /who, or an alias's. Null when no /who has shown one.</summary>
+    /// <summary>
+    /// The shown loadout's race. Each loadout has its own race, so it comes from the newest /who, under the character's
+    /// name or an alias's, with the loadout's classes and a playable race. Null when there is none.
+    /// </summary>
     private string? ViewedRace()
-        => ViewedLoadout is { } shown && CombinedWhoScan(shown.Id) is { } scan ? WhoLog.RaceFor(scan.Sightings) : null;
+        => ViewedLoadout is { } shown && CombinedWhoScan(shown.Id) is { } scan
+            ? WhoLog.RaceFor(scan.Sightings, CharacterClasses.Parse(_store.GetLabel(shown.Id)))
+            : null;
 
-    /// <summary>Redraws hotbar buttons whose names depend on race, such as Tail Rake, when a /who first shows or changes the race.</summary>
+    /// <summary>
+    /// Redraws hotbar buttons whose names depend on race, such as Tail Rake, when a /who or a change of classes
+    /// changes the shown loadout's race.
+    /// </summary>
     private void RefreshRaceNames(string? before)
     {
         if (string.Equals(before, ViewedRace(), StringComparison.OrdinalIgnoreCase))

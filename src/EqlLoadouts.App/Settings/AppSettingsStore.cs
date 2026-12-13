@@ -267,8 +267,8 @@ public sealed class AppSettingsStore
         Save();
     }
 
-    /// <summary>Version 2 stores the race from each /who line.</summary>
-    private const int LogCursorVersion = 2;
+    /// <summary>Version 3 stores the last playable race from the /who lines for each class set. Version 2 kept illusion races.</summary>
+    private const int LogCursorVersion = 3;
 
     public IReadOnlyList<WhoScan> LogScans()
     {
@@ -292,7 +292,7 @@ public sealed class AppSettingsStore
 
                 sightings.Add(new WhoSighting(classes, sighting.Level, sighting.LastSeen, Math.Max(1, sighting.Count))
                 {
-                    Race = string.IsNullOrWhiteSpace(sighting.Race) ? null : sighting.Race,
+                    Race = sighting.Race is { } race && WhoLog.PlayableRaces.Contains(race) ? race : null,
                 });
             }
 

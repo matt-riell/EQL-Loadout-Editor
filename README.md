@@ -74,7 +74,8 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Each loadout has three classes, set with the Class picker. The picker lists the class combinations and levels found in `/who` results in that character's log.
 - Editing macros or spell loadouts on a loadout without classes opens Choose Classes. The classes are preselected from the spells in that loadout's in-use spell sets.
 - The character's level from `/who` sets the level used for spell search, spell details, and upgrades. Levels go up to 60, the Rulers of Kunark level cap.
-- The race from `/who`, such as `(Iksar)`, names race-specific skills on hotbar buttons the game saves without a label. An Iksar sees **Tail Rake** in place of **Dragon Punch**. Until a `/who` shows the race, the button reads **Dragon Punch**. A label saved on the button is kept, and spell descriptions use the name from the spell data.
+- Each loadout has its own race, like its classes. The race comes from the newest `/who` with the loadout's classes, such as `(Iksar)`, under the character's name or an alias's. Only the 16 playable races count: Barbarian, Dark Elf, Dwarf, Erudite, Froglok, Gnome, Half Dark Elf, Half Elf, Halfling, High Elf, Human, Iksar, Kerran, Ogre, Troll, and Wood Elf. An illusion such as Werewolf keeps the race seen before it. An illusion of a playable race, such as Dwarf, counts until the next `/who` without it.
+- The loadout's race names race-specific skills on hotbar buttons the game saves without a label. An Iksar loadout shows **Tail Rake** in place of **Dragon Punch**. Until a `/who` shows the loadout's race, the button reads **Dragon Punch**. A label saved on the button is kept, as in the game, and spell descriptions use the name from the spell data.
 
 ### Macros
 
