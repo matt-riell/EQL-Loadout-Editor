@@ -63,6 +63,124 @@ public class SpellCatalogTests
     }
 
     [Fact]
+    public void Kunark_spells_up_to_level_60_are_usable_and_searchable()
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse(
+        [
+            FullSpellLine(300, "Kunark Bolt", 1, 0, 0, 0, (Necromancer, 55)),
+            FullSpellLine(301, "Planar Bolt", 1, 0, 0, 0, (Necromancer, 61)),
+        ]);
+
+        Assert.Equal(60, SpellCatalog.MaxSearchLevel);
+        Assert.Equal([300], catalog.UsableBy([Necromancer], SpellCatalog.MaxSearchLevel).Select(spell => spell.Id));
+        Assert.Equal([300], catalog.SearchForClasses("Bolt", [Necromancer], SpellCatalog.MaxSearchLevel, int.MaxValue).Select(spell => spell.Id));
+        Assert.True(catalog.ClassHasSpells(Necromancer));
+    }
+
+    /// <summary>
+    /// The Rulers of Kunark level cap is 55, but power rank lowers a spell's effective level by half the rank. A level 55
+    /// character can cast Gangrenous Touch of Zum`uul, a level 60 Necromancer spell, at power X or XI (60 - 5 = 55),
+    /// but not at power IX (60 - 4 = 56). So search reaches 60, the highest level rank XI brings down to 55.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    public void A_level_55_character_casts_a_level_60_spell_at_power_X(int power, bool usable)
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse(
+        [
+            FullSpellLine(300, "Cap Bolt", 1, 0, 0, 0, (Necromancer, 55)),
+            FullSpellLine(301, "Gangrenous Touch of Zum`uul", 1, 0, 0, 0, (Necromancer, 60)),
+            FullSpellLine(302, "Planar Bolt", 1, 0, 0, 0, (Necromancer, 61)),
+        ]);
+        int PowerOf(SpellInfo spell) => spell.Id is 301 or 302 ? power : 0;
+
+        Assert.Equal(55, SpellCatalog.MaxCharacterLevel);
+        Assert.Equal(60, SpellCatalog.MaxSearchLevel);
+        Assert.Equal(SpellCatalog.MaxCharacterLevel, SpellPower.EffectiveLevel(SpellCatalog.MaxSearchLevel, SpellPower.MaxRank));
+        Assert.Equal(
+            usable ? [300, 301] : [300],
+            catalog.UsableBy([Necromancer], SpellCatalog.MaxCharacterLevel, PowerOf).Select(spell => spell.Id).Order());
+        Assert.Equal([301, 300], catalog.SearchForClasses("o", [Necromancer], SpellCatalog.MaxSearchLevel, int.MaxValue).Select(spell => spell.Id));
+    }
+
+    [Fact]
+    public void A_ranked_spell_is_usable_at_its_effective_level()
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse([FullSpellLine(400, "Invoke Death", 1, 0, 0, 0, (Necromancer, 48))]);
+
+        Assert.Empty(catalog.UsableBy([Necromancer], 43));
+        Assert.Empty(catalog.UsableBy([Necromancer], 43, _ => 9));
+        Assert.Equal([400], catalog.UsableBy([Necromancer], 43, _ => 10).Select(spell => spell.Id));
+        Assert.Equal([400], catalog.UsableBy([Necromancer], 43, _ => 11).Select(spell => spell.Id));
+    }
+
+    [Fact]
+    public void Search_matches_and_sorts_a_ranked_spell_by_its_effective_level()
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse(
+        [
+            FullSpellLine(400, "Invoke Death", 1, 0, 0, 0, (Necromancer, 48)),
+            FullSpellLine(401, "Plain Spell", 1, 0, 0, 0, (Necromancer, 46)),
+        ]);
+        int Ranked(SpellInfo spell) => spell.Id == 400 ? 10 : 0;
+
+        Assert.Equal([400], catalog.SearchForClasses("48", [Necromancer], 60, 10).Select(spell => spell.Id));
+        Assert.Empty(catalog.SearchForClasses("48", [Necromancer], 60, 10, power: Ranked));
+        Assert.Equal([400], catalog.SearchForClasses("43", [Necromancer], 60, 10, power: Ranked).Select(spell => spell.Id));
+
+        // Highest level first: unranked, Invoke Death (48) leads; at rank X it needs 43 and falls below Plain Spell (46).
+        Assert.Equal([400, 401], catalog.SearchForClasses("", [Necromancer], 60, 10).Select(spell => spell.Id));
+        Assert.Equal([401, 400], catalog.SearchForClasses("", [Necromancer], 60, 10, power: Ranked).Select(spell => spell.Id));
+    }
+
+    [Fact]
+    public void A_ranked_spell_above_the_cap_is_found_and_labelled_at_its_effective_level()
+    {
+        const int Necromancer = 10;
+        var catalog = SpellCatalog.Parse([FullSpellLine(400, "Future Spell", 1, 0, 0, 0, (Necromancer, 64))]);
+        Assert.True(catalog.TryGet("400", out var spell));
+
+        Assert.Empty(catalog.SearchForClasses("", [Necromancer], 60, 10));
+        Assert.Equal([400], catalog.SearchForClasses("", [Necromancer], 60, 10, power: _ => 10).Select(found => found.Id));
+
+        Assert.Null(spell.BestWithin([Necromancer], 60));
+        Assert.Equal((Necromancer, 64), spell.BestWithin([Necromancer], 60, 10));
+        Assert.Equal("NEC 59", SpellPower.ClassLevel(Necromancer, 64, 10));
+    }
+
+    [Fact]
+    public void SpellDetails_ShowTheEffectiveLevelOfARankedSpell()
+    {
+        const int Necromancer = 10;
+        const int Enchanter = 13;
+        var catalog = SpellCatalog.Parse(
+        [
+            FullSpellLine(400, "Invoke Death", 1, 0, 0, 0, (Necromancer, 48)),
+            FullSpellLine(401, "Shared Spell", 1, 0, 0, 0, (Necromancer, 48), (Enchanter, 44)),
+        ]);
+        Assert.True(catalog.TryGet("400", out var invoke));
+        Assert.True(catalog.TryGet("401", out var shared));
+
+        var ranked = SpellPresentation.Lines(invoke, casterLevel: 48, power: 10);
+        Assert.Contains(ranked, line => line is { Label: "Classes", Value: "NEC(48)", Adjusted: "43", Tone: SpellValueTone.Benefit });
+        Assert.Contains(ranked, line => line is { Label: "Level", Value: "43" });
+
+        var unranked = SpellPresentation.Lines(invoke, casterLevel: 48, power: 1);
+        Assert.Contains(unranked, line => line is { Label: "Classes", Value: "NEC(48)", Adjusted: "" });
+        Assert.Contains(unranked, line => line is { Label: "Level", Value: "48" });
+
+        var several = SpellPresentation.Lines(shared, casterLevel: 48, power: 10);
+        Assert.Contains(several, line => line is { Label: "Classes", Value: "NEC(48), ENC(44)", Adjusted: "NEC(43), ENC(39)" });
+    }
+
+    [Fact]
     public void Parse_LastClassColumnMayEndTheLine()
     {
         var line = SpellLine(5, "Frenzy", (15, 7));
@@ -156,7 +274,7 @@ public class SpellCatalogTests
         [
             WithIcon(FullSpellLine(1, "Minor Shielding", category: 45, subcategory: 87, durationFormula: 50, duration: 0, (9, 1)), 278),
             FullSpellLine(2, "Spirit of Wolf", category: 125, subcategory: 65, durationFormula: 3, duration: 360, (9, 9), (8, 20)),
-            FullSpellLine(3, "Ancient Remedy", category: 42, subcategory: 42, durationFormula: 0, duration: 0, (9, 60)),
+            FullSpellLine(3, "Ancient Remedy", category: 42, subcategory: 42, durationFormula: 0, duration: 0, (9, 65)),
             FullSpellLine(4, "Shock of Fire", category: 25, subcategory: 38, durationFormula: 0, duration: 0, (11, 4)),
         ]);
 
@@ -592,7 +710,7 @@ public class SpellCatalogTests
 
         var catalog = SpellCatalog.Parse([string.Join("^", shaman), string.Join("^", wizard)]);
         Assert.True(catalog.TryGet("337", out var rage));
-        var effects = SpellPresentation.EffectText(rage, catalog);
+        var effects = SpellPresentation.EffectText(rage, catalog, 50);
         Assert.Contains("Grants the following effects to yourself:", effects);
         Assert.Contains("Increases Armor Class by 15", effects);
         Assert.Contains("Increases Agility by 52", effects);
@@ -601,7 +719,7 @@ public class SpellCatalogTests
         Assert.DoesNotContain("Charisma", effects);
 
         Assert.True(catalog.TryGet("338", out var arcane));
-        Assert.Contains("Increases Armor Class by 20", SpellPresentation.EffectText(arcane, catalog));
+        Assert.Contains("Increases Armor Class by 20", SpellPresentation.EffectText(arcane, catalog, 50));
     }
 
     [Fact]
@@ -648,10 +766,10 @@ public class SpellCatalogTests
             ["507^6^Engulfs your target in a swarm of insects, slowing their attack rate for %z.^0^"]);
         Assert.True(catalog.TryGet("507", out var spell));
 
-        Assert.Equal("02:42", SpellPresentation.DurationText(spell));
+        Assert.Equal("02:42", SpellPresentation.DurationText(spell, 50));
         Assert.Equal(
             "Engulfs your target in a swarm of insects, slowing their attack rate for 02:42.",
-            SpellPresentation.Describe(spell, catalog.Description(507)));
+            SpellPresentation.Describe(spell, catalog.Description(507), 50));
 
         var lines = SpellPresentation.Lines(spell);
         Assert.Contains(lines, line => line is { Label: "Mana", Value: "175" });
@@ -661,7 +779,7 @@ public class SpellCatalogTests
         Assert.Contains(lines, line => line is { Label: "Range", Value: "200" });
         Assert.Contains(lines, line => line is { Label: "Resist", Value: "Magic -150" });
 
-        var effects = SpellPresentation.EffectText(spell, catalog);
+        var effects = SpellPresentation.EffectText(spell, catalog, 50);
         Assert.Contains("Decreases Attack Speed by 60%", effects);
         Assert.Contains("Increases Disease Counters by 12", effects);
     }
@@ -686,7 +804,7 @@ public class SpellCatalogTests
         var catalog = SpellCatalog.Parse([string.Join("^", fields)]);
         Assert.True(catalog.TryGet("507", out var spell));
 
-        var effects = SpellPresentation.EffectText(spell, catalog);
+        var effects = SpellPresentation.EffectText(spell, catalog, 50);
         Assert.Contains("Decreases Attack Speed by 60%", effects);
         Assert.Contains("Increases Disease Counters by 12", effects);
         Assert.DoesNotContain("Charisma", effects);

@@ -122,6 +122,9 @@ public sealed class LogCursorRecord
 
     public long Length { get; set; }
 
+    /// <summary>The cursor format. Cursors saved before races were read are rescanned once.</summary>
+    public int Version { get; set; }
+
     public List<LogSightingRecord> Sightings { get; set; } = [];
 }
 
@@ -134,6 +137,8 @@ public sealed class LogSightingRecord
     public DateTime LastSeen { get; set; }
 
     public int Count { get; set; }
+
+    public string? Race { get; set; }
 }
 
 public sealed class GroupVisibilityRecord
@@ -156,7 +161,7 @@ public sealed class AppSettingsStore
 {
     public const int MinCharacterLevel = 1;
 
-    public const int MaxCharacterLevel = 125;
+    public const int MaxCharacterLevel = SpellCatalog.MaxCharacterLevel;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -262,12 +267,16 @@ public sealed class AppSettingsStore
         Save();
     }
 
+    /// <summary>Version 3 stores the last playable race from the /who lines for each class set. Version 2 kept illusion races.</summary>
+    private const int LogCursorVersion = 3;
+
     public IReadOnlyList<WhoScan> LogScans()
     {
         var scans = new List<WhoScan>();
         foreach (var cursor in Current.LogCursors)
         {
-            if (string.IsNullOrWhiteSpace(cursor.Path) || string.IsNullOrWhiteSpace(cursor.Character) || cursor.Length < 0)
+            if (string.IsNullOrWhiteSpace(cursor.Path) || string.IsNullOrWhiteSpace(cursor.Character) || cursor.Length < 0
+                || cursor.Version < LogCursorVersion)
             {
                 continue;
             }
@@ -281,7 +290,10 @@ public sealed class AppSettingsStore
                     continue;
                 }
 
-                sightings.Add(new WhoSighting(classes, sighting.Level, sighting.LastSeen, Math.Max(1, sighting.Count)));
+                sightings.Add(new WhoSighting(classes, sighting.Level, sighting.LastSeen, Math.Max(1, sighting.Count))
+                {
+                    Race = sighting.Race is { } race && WhoLog.PlayableRaces.Contains(race) ? race : null,
+                });
             }
 
             scans.Add(new WhoScan(cursor.Path, cursor.Character, cursor.Length, sightings));
@@ -300,6 +312,7 @@ public sealed class AppSettingsStore
                 Level = sighting.Level,
                 LastSeen = sighting.LastSeen,
                 Count = sighting.Count,
+                Race = sighting.Race,
             })
             .ToList();
         if (existing is null)
@@ -309,6 +322,7 @@ public sealed class AppSettingsStore
                 Path = scan.Path,
                 Character = scan.Character,
                 Length = scan.Length,
+                Version = LogCursorVersion,
                 Sightings = sightings,
             });
         }
@@ -317,6 +331,7 @@ public sealed class AppSettingsStore
             existing.Path = scan.Path;
             existing.Character = scan.Character;
             existing.Length = scan.Length;
+            existing.Version = LogCursorVersion;
             existing.Sightings = sightings;
         }
 

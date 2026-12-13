@@ -67,10 +67,7 @@ public partial class MainViewModel
             return;
         }
 
-        if (_hoveredUpgrade is { } hovered)
-        {
-            ClearUpgradeHover(hovered);
-        }
+        ClearUpgradeHover();
 
         var slots = row.Gems.Select(gem => planned.TryGetValue(gem.Number, out var id) ? id : gem.Value).ToList();
         row.AssignSpells(row.Name, slots);

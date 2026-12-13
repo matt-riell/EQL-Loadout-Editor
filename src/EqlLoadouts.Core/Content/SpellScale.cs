@@ -117,7 +117,7 @@ public static class SpellScale
             return magnitude;
         }
 
-        var percent = 100 + percentPerRank * Math.Clamp(rank, 0, 10);
+        var percent = 100 + percentPerRank * Math.Clamp(rank, 0, SpellPower.MaxRank);
         return (int)((long)magnitude * percent / 100);
     }
 
@@ -129,7 +129,7 @@ public static class SpellScale
         }
 
         var cut = kind is Kind.Debuff ? 4 : 2;
-        return Round(mana * (100 - cut * Math.Clamp(rank, 0, 10)) / 100d);
+        return Round(mana * (100 - cut * Math.Clamp(rank, 0, SpellPower.MaxRank)) / 100d);
     }
 
     public static int CastMilliseconds(int milliseconds, int rank, Kind kind)
@@ -140,7 +140,7 @@ public static class SpellScale
         }
 
         var cut = kind == Kind.Nuke ? 2 : 4;
-        return (int)(milliseconds * (100 - cut * Math.Clamp(rank, 0, 10)) / 100d);
+        return (int)(milliseconds * (100 - cut * Math.Clamp(rank, 0, SpellPower.MaxRank)) / 100d);
     }
 
     /// <summary>Nearest tenth of a second, with an exact half rounded down. Rank 0 keeps the file value.</summary>
@@ -151,7 +151,7 @@ public static class SpellScale
             return milliseconds;
         }
 
-        var adjusted = milliseconds * (100 - 2 * Math.Clamp(rank, 0, 10)) / 100d;
+        var adjusted = milliseconds * (100 - 2 * Math.Clamp(rank, 0, SpellPower.MaxRank)) / 100d;
         var tenths = Math.Round(adjusted / 100d, MidpointRounding.ToZero);
         return (int)(tenths * 100);
     }
@@ -164,7 +164,7 @@ public static class SpellScale
             return 0;
         }
 
-        var adjusted = rank <= 0 ? milliseconds : milliseconds * (100 - 2 * Math.Clamp(rank, 0, 10)) / 100d;
+        var adjusted = rank <= 0 ? milliseconds : milliseconds * (100 - 2 * Math.Clamp(rank, 0, SpellPower.MaxRank)) / 100d;
         var seconds = (int)(adjusted / 1000d);
         if (seconds < 1)
         {
@@ -187,7 +187,7 @@ public static class SpellScale
             return ticks;
         }
 
-        return Round(ticks * (100 + gain * Math.Clamp(rank, 0, 10)) / 100d);
+        return Round(ticks * (100 + gain * Math.Clamp(rank, 0, SpellPower.MaxRank)) / 100d);
     }
 
     public static int Resist(int adjust, int rank, Kind kind)
@@ -197,7 +197,7 @@ public static class SpellScale
             return adjust;
         }
 
-        return adjust - 15 * Math.Clamp(rank, 0, 10);
+        return adjust - 15 * Math.Clamp(rank, 0, SpellPower.MaxRank);
     }
 
     private static int Round(double value)

@@ -6,7 +6,7 @@ namespace EqlLoadouts.Core.Content;
 /// <summary>Where a spell sits in a spell set. Slot is 1 through 14.</summary>
 public readonly record struct GemSpot(int Set, int Slot);
 
-/// <summary>One spell from a spell-set gem, with every class who can cast it at level 50 or below.</summary>
+/// <summary>One spell from a spell-set gem, with every class who can cast it at level 60 or below.</summary>
 public sealed record PredictedGem(int Id, string Name, IReadOnlyList<int> ClassesAtCap, IReadOnlyList<GemSpot> Spots)
 {
     public bool QualifiesClass => ClassesAtCap.Count == 1;
@@ -22,7 +22,7 @@ public sealed record ClassPrediction(IReadOnlyList<PredictedClass> Classes, IRea
 /// Picks classes from the spell ids stored in in-use spell-set gems only.
 /// A set counts while SpellLoadout{n}.inuse is 1. Unused sets are skipped.
 /// Keys that are not SpellLoadout{n}.slot1 through slot14 are ignored.
-/// A gem only one class can use, at level 50 or below, puts that class on the list. Melee disciplines count.
+/// A gem only one class can use, at level 60 or below, puts that class on the list. Melee disciplines count.
 /// The class's count is every gem in the loadout that class can cast, including gems other classes can cast.
 /// Who learns a shared gem sooner does not add a class. Every class on the list is returned, highest count first.
 /// </summary>
@@ -114,7 +114,7 @@ public static class CasterClassPrediction
         var users = new List<int>();
         for (var index = 0; index < CharacterClasses.Count; index++)
         {
-            // Level 50 is the spell-book cap. A later level does not make that class a user.
+            // Level 60 is the spell-book cap. A later level does not make that class a user.
             if (spell.LevelFor(index) is not { } level || level > SpellCatalog.MaxSearchLevel)
             {
                 continue;

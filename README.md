@@ -4,7 +4,7 @@
 
 The same steps are on the website: [genx-tech.com/eql-loadout](https://genx-tech.com/eql-loadout).
 
-Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.1.1-<commit>.zip`. That zip is the program.
+Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.2.0-<commit>.zip`. That zip is the program.
 
 1. Download that zip.
 2. Extract it to a folder on your computer.
@@ -23,8 +23,11 @@ Make a macro whose line is `/who` followed by the character name, for example `/
 
 - After switching loadouts, run the macro. The editor reads that line from the character log and uses it to tell which loadout is in use.
 - Run the macro again when the character's level changes. The new level makes spell search, spell details, and upgrade suggestions match the level the character is now.
+- When you play under an alias, use the alias's name in the macro, for example `/who Lodark`. The editor reads the alias's log as well.
 
 Run `/outputfile inventory` when your bags change. The editor uses that export to show what is in each bag.
+
+Run `/outputfile spellbook` after you scribe new spells. The editor uses that export to tell which upgrades are already in your spellbook.
 
 ## Summary
 EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You edit a single loadout. You can save that loadout's layout to another loadout, to all loadouts on a server, or across all servers. Saving writes those copied and edited sections. Before anything is written, the original files are copied into a backup folder in the game directory so you can restore them if needed. Macros and spell loadouts cannot be edited while the destination is All loadouts or All servers. An all-destination save copies the changed and highlighted window sections and leaves spell loadouts on the loadout that was edited.
@@ -42,6 +45,14 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - The chip at the top, left of the inventory date, shows where EverQuest is: **Game not running**, **Character select**, or the character and zone, such as **Zenator - Rivervale**. It is green when saving is safe and orange while a character is in the world. Hover over it for the server and zone. It is read from `Logs\dbg.txt` every 2 seconds.
 - While a character is in the world, the save reminder offers **Save when I camp**. It is not offered when the reminder is turned off or when you save while closing the editor. Your choices are kept, and the save runs a few seconds after you camp to character select or close the game. The taskbar button flashes when it has run. Cancel it from the status bar. Changing the source or destination also cancels it.
 - When the editor starts with EverQuest running, it opens the character the game last had in the world, on the loadout the game wrote last, unless edits are open. Later, the status bar offers a button to open that character.
+
+### Aliases
+
+- An alias is the same character under another name. The game allows one character per server, so every other name the account lists on that server, in its `*_characters.ini` file, is an alias of the character that has loadouts there.
+- An alias has no loadouts of its own. When you play under an alias, the editor opens the character's loadouts.
+- The `/who` lines, spell ranks, and spellbook exports under every name count for the character. The newest inventory export under any of the names is used.
+- The chip shows the name you are playing, such as **Lodark - Cabilis**. Its tooltip names the character it is an alias of. The status bar button reads **Open Lodark on Rivervale** and opens the character's loadouts.
+- The character and loadout lists keep the character's own name. Aliases are not listed there.
 - Original files are copied to `LoadoutBackups\MODIFIED` before a save. If no full backup exists yet, the editor says so and creates one first.
 - When the editor starts, unless a full backup was made in the last 15 minutes, and when you use Backup Files, every character's loadouts are copied into `LoadoutBackups\FULL`, including unsaved edits. Live game files are not changed. Each backup is a date, then the server and character, then the loadout, with separate character and windows files. If the EverQuest Legends folder is missing or has no characters, the editor says that no backup was performed. Full backups older than 30 days are deleted after each full backup. The newest full backup is always kept. `LoadoutBackups\MODIFIED` is not pruned.
 - Restore from a full or modified backup. Check a server and character to include every loadout in that backup, or check individual loadouts. Choose the character file, the windows file, or both.
@@ -62,7 +73,9 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 
 - Each loadout has three classes, set with the Class picker. The picker lists the class combinations and levels found in `/who` results in that character's log.
 - Editing macros or spell loadouts on a loadout without classes opens Choose Classes. The classes are preselected from the spells in that loadout's in-use spell sets.
-- The character's level from `/who` sets the level used for spell search, spell details, and upgrades.
+- The character's level from `/who` sets the level used for spell search, spell details, and upgrades. A character's level is 1 to 55, the Rulers of Kunark level cap. Spell search lists spells up to level 60, because power rank lowers a spell's effective level: a level 55 character can cast a level 60 spell at power X or higher. Upgrades only offer spells whose effective level is at or below the character's level.
+- Each loadout has its own race, like its classes. The race comes from the newest `/who` with the loadout's classes, such as `(Iksar)`, under the character's name or an alias's. Only the 16 playable races count: Barbarian, Dark Elf, Dwarf, Erudite, Froglok, Gnome, Half Dark Elf, Half Elf, Halfling, High Elf, Human, Iksar, Kerran, Ogre, Troll, and Wood Elf. An illusion such as Werewolf keeps the race seen before it. An illusion of a playable race, such as Dwarf, counts until the next `/who` without it.
+- The loadout's race names race-specific skills on hotbar buttons the game saves without a label. An Iksar loadout shows **Tail Rake** in place of **Dragon Punch**. Until a `/who` shows the loadout's race, the button reads **Dragon Punch**. A label saved on the button is kept, as in the game, and spell descriptions use the name from the spell data.
 
 ### Macros
 
@@ -76,12 +89,14 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Drag a gem onto another slot to swap them, or clear a gem.
 - Spell search uses the loadout's classes, can be filtered by class, and sorts by level or by name. Spells those classes cannot use are marked. Drag a spell from search onto a gem.
 - The details panel shows the icon, name, class and level, stat lines, and description.
-- Spell power ranks are read from the "You begin casting" lines in the character's log. A ranked spell shows its rank after the name, such as II, and its amounts use that rank.
+- Spell power ranks, up to XI, are read from the "You begin casting" lines in the character's log. A ranked spell shows its rank after the name, such as II, and its amounts use that rank.
+- A ranked spell can be used at a lower level: its effective level is the spell's level minus half its rank, rounded down. Invoke Death X is level 48, so rank X makes it 43. The details panel shows both, like the game, such as **NEC(48) (43)**, and its Level line shows the effective level. Spell search and upgrades use the effective level.
 - A gem shows **Upgrade** when the loadout's classes can use a better spell at the character's level. An upgrade is a later spell in the same line, or a similar spell with the same category, resist, and target.
   - Damage and healing spells are scored by damage or healing per second against mana per second (MPS). The upgrade must score at least 5% higher. Change that minimum in settings with **Minimum upgrade gain (%)**.
   - Buffs and other spells must be at least as strong in every effect and last at least as long. A buff that only lasts longer is offered only as a later spell in its line. A proc counts by the damage or healing of the spell it casts, times its rate.
   - A spell that drops an effect, has a weaker proc, adds an illusion, or adds a slow, snare, or other penalty is not offered. Each spell is offered to one gem only.
   - When the game folder has a spellbook export for the character (`/outputfile spellbook`), only spells in that spellbook are offered.
+  - When the best upgrade for a gem is not in that spellbook, the gem's Upgrade capsule turns red, and the Spell Upgrade panel shows it under **Not in your spellbook**, tagged **NOT IN SPELLBOOK**, next to the best one under **In your spellbook**. Clicking a red capsule selects the gem instead of placing the spell. **Upgrade all** places only spells in the spellbook.
   - The Upgrade line in the spell details shows the gain, such as **+18% DPS, -6% MPS** or **+26% stronger**.
 
   Hover over Upgrade to compare the spell in the Spell Upgrade panel, and click it to put that spell on the gem.
@@ -101,7 +116,7 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 ## Installing
 The program and the .NET runtime are in one file, `EqlLoadouts.exe`. Download the release zip, extract it to the location you want, and run `EqlLoadouts.exe`. Keep `LICENSE` in the same folder, because the splash screen opens it. The `evidence` folder holds the signing records for that release and is not needed to run the editor.
 
-Current version is 1.1.1. Signing and verifying a release are described in [signing/README.md](signing/README.md).
+Current version is 1.2.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
 
 ## Requirements to Build
 
@@ -135,7 +150,7 @@ From this folder, in PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 ```
 
-`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.1.1, so the folder is `artifacts\1.1.1`. It contains:
+`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.2.0, so the folder is `artifacts\1.2.0`. It contains:
 
 - `EqlLoadouts.exe`, the program and the .NET runtime in one file
 - `LICENSE`, which the splash screen opens
@@ -163,10 +178,10 @@ SHA256 LICENSE <hex>
 SHA256 CONTRIBUTOR_AGREEMENT.md <hex>
 ```
 
-The hex is uppercase. From the repository root, check the published 1.1.1 files:
+The hex is uppercase. From the repository root, check the published 1.2.0 files:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.1.1\Verify.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.2.0\Verify.ps1
 ```
 
 `Verify.ps1` hashes the exe and the two license files in its own folder. It compares each hash with `expected_hash.txt`. The script looks for that file beside itself first, then in parent folders. A match prints one line per file:

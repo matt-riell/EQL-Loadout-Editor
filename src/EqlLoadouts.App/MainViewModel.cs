@@ -334,7 +334,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SuggestedGemFace? _selectedSuggestionGem;
     private SpellSearchHit? _selectedSpellHit;
     private ISpellDetails? _hoveredSpellDetail;
-    private ISpellDetails? _hoveredUpgrade;
+    private SpellGem? _hoveredUpgradeGem;
     private int _upgradeGeneration;
     private string _upgradeKey = string.Empty;
     private bool _selectingSpell;
@@ -345,6 +345,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _spellNameAscending = true;
     private bool _spellSortByLevel = true;
     private SpellClassChoice? _spellClassChoice;
+    private string? _spellSearchKey;
     private bool _rebuildingSpellClasses;
     private SpellCatalog? _spellCatalog;
     private readonly Dictionary<string, Dictionary<string, int>> _powerCache = new(StringComparer.OrdinalIgnoreCase);
@@ -355,8 +356,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _spellPowerScanning;
     private double _spellPowerProgress;
     private string _spellPowerTip = "Reading the character log";
-    private string _suggestionLevelText = "50";
-    private int _suggestionLevel = SpellCatalog.MaxSearchLevel;
+    private string _suggestionLevelText = "55";
+    private int _suggestionLevel = SpellCatalog.MaxCharacterLevel;
     private bool _suggestionLevelEdited;
     private bool _syncingLevel;
     private string _advisorKey = string.Empty;
@@ -379,6 +380,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<int> _loadoutClasses = [];
     private readonly Dictionary<string, WhoScan> _whoScans = new(StringComparer.OrdinalIgnoreCase);
     private string? _whoPath;
+    private CharacterAliases _aliases = CharacterAliases.None;
+    private string? _inventoryOwner;
     private string _classSuggestionNote = string.Empty;
     private int _layoutVersion;
     private int _selectedHotbarPage = 1;
@@ -620,10 +623,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            var raceBefore = ViewedRace();
             _store.SetLabel(viewed.Id, value);
             RefreshOptionText();
             Raise(nameof(ClassSummary));
             ApplyClasses();
+            RefreshRaceNames(raceBefore);
         }
     }
 
@@ -697,16 +702,95 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return _store.GetLevel(id) ?? WhoLevel(id);
     }
 
-    /// <summary>True when the saved cursor has read through the end of this character's log.</summary>
-    private bool WhoScanIsCurrent(LoadoutId id)
+    /// <summary>The character's name first, then its aliases. They are one character, so their logs and exports are read together.</summary>
+    private IReadOnlyList<string> NamesFor(LoadoutId id) => _aliases.NamesFor(id.Character, id.Server);
+
+    /// <summary>The log of each name the character plays under, its own first.</summary>
+    private IReadOnlyList<(string Character, string Path)> WhoLogs(string character, string server)
     {
         if (string.IsNullOrWhiteSpace(GameDirectory))
         {
-            return false;
+            return [];
         }
 
-        var path = WhoLog.PathFor(GameDirectory, id.Character, id.Server);
-        return _whoScans.TryGetValue(path, out var scan) && scan.Length > 0 && !GrewPast(path, scan.Length);
+        return _aliases.NamesFor(character, server)
+            .Select(name => (name, WhoLog.PathFor(GameDirectory, name, server)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The /who results from the character's log and its aliases' logs, as one scan under the character's own log.
+    /// Null until one of them has been read.
+    /// </summary>
+    private WhoScan? CombinedWhoScan(string character, string server)
+    {
+        var logs = WhoLogs(character, server);
+        if (logs.Count == 0)
+        {
+            return null;
+        }
+
+        var scans = logs.Select(log => _whoScans.TryGetValue(log.Path, out var scan) ? scan : null).ToList();
+        if (logs.Count == 1 || scans.Skip(1).All(scan => scan is null || !scan.Exists))
+        {
+            return scans[0];
+        }
+
+        var read = scans.OfType<WhoScan>().ToList();
+        var sightings = read.Aggregate((IReadOnlyList<WhoSighting>)[], (merged, scan) => WhoLog.Merge(merged, scan.Sightings));
+        return new WhoScan(logs[0].Path, character, read.Sum(scan => scan.Length), sightings);
+    }
+
+    private WhoScan? CombinedWhoScan(LoadoutId id) => CombinedWhoScan(id.Character, id.Server);
+
+    /// <summary>
+    /// The shown loadout's race. Each loadout has its own race, so it comes from the newest /who, under the character's
+    /// name or an alias's, with the loadout's classes and a playable race. Null when there is none.
+    /// </summary>
+    private string? ViewedRace()
+        => ViewedLoadout is { } shown && CombinedWhoScan(shown.Id) is { } scan
+            ? WhoLog.RaceFor(scan.Sightings, CharacterClasses.Parse(_store.GetLabel(shown.Id)))
+            : null;
+
+    /// <summary>
+    /// Redraws hotbar buttons whose names depend on race, such as Tail Rake, when a /who or a change of classes
+    /// changes the shown loadout's race.
+    /// </summary>
+    private void RefreshRaceNames(string? before)
+    {
+        if (string.Equals(before, ViewedRace(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (ShowHotbar)
+        {
+            FillHotbarPage();
+        }
+
+        RebuildCanvas();
+    }
+
+    /// <summary>True when every log read for this character, and its aliases, has been read to its end.</summary>
+    private bool WhoScanIsCurrent(LoadoutId id)
+    {
+        var any = false;
+        foreach (var (_, path) in WhoLogs(id.Character, id.Server))
+        {
+            if (!_whoScans.TryGetValue(path, out var scan) || scan.Length == 0)
+            {
+                continue;
+            }
+
+            if (GrewPast(path, scan.Length))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
     }
 
     private int? WhoLevel(LoadoutId id)
@@ -717,8 +801,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return null;
         }
 
-        var path = WhoLog.PathFor(GameDirectory, id.Character, id.Server);
-        if (!_whoScans.TryGetValue(path, out var scan))
+        if (CombinedWhoScan(id) is not { } scan)
         {
             return null;
         }
@@ -792,17 +875,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var path = WhoLog.PathFor(GameDirectory, loadout.Id.Character, loadout.Id.Server);
-        if (_whoScans.ContainsKey(path))
+        foreach (var (character, path) in WhoLogs(loadout.Id.Character, loadout.Id.Server))
         {
-            return;
-        }
+            if (_whoScans.ContainsKey(path))
+            {
+                continue;
+            }
 
-        var scan = WhoLog.Scan(path, loadout.Id.Character);
-        _whoScans[path] = scan;
-        if (scan.Length > 0)
-        {
-            _store.SaveLogCursor(scan);
+            var scan = WhoLog.Scan(path, character);
+            _whoScans[path] = scan;
+            if (scan.Length > 0)
+            {
+                _store.SaveLogCursor(scan);
+            }
         }
     }
 
@@ -953,7 +1038,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var report = CasterClassPrediction.Explain(Spells(), SpellLoadoutsForPrediction());
         if (report.Classes.Count == 0 && report.UnknownSpellIds.Count == 0)
         {
-            return "No class was preselected. No gem is limited to one class at level 50 or below.";
+            return "No class was preselected. No gem is limited to one class at level 60 or below.";
         }
 
         var lines = new List<string>();
@@ -1091,7 +1176,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var path = WhoLog.PathFor(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        var logs = WhoLogs(viewed.Id.Character, viewed.Id.Server);
+        var path = logs[0].Path;
         var changed = !string.Equals(_whoPath, path, StringComparison.OrdinalIgnoreCase);
         _whoPath = path;
         if (_powerScanReady)
@@ -1099,8 +1185,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ScanSpellPowers(force: false);
         }
 
-        _whoScans.TryGetValue(path, out var previous);
-        var behind = previous is not null && GrewPast(path, previous.Length);
+        var previous = CombinedWhoScan(viewed.Id);
+        var behind = logs.Any(log => _whoScans.TryGetValue(log.Path, out var read) && GrewPast(log.Path, read.Length));
         if (changed && !behind)
         {
             ShowSuggestions(previous);
@@ -1110,11 +1196,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ClassSuggestionNote = "Reading /who results from your log...";
         }
 
-        if (!_logsReading.Contains(path))
+        foreach (var log in logs)
         {
-            _ = ReadLogTail(path);
+            if (!_logsReading.Contains(log.Path))
+            {
+                _ = ReadLogTail(log.Path);
+            }
         }
     }
+
+    /// <summary>True for the viewed character's log, or one of its aliases' logs.</summary>
+    private bool IsViewedLog(string path)
+        => ViewedLoadout is { } viewed
+            && WhoLogs(viewed.Id.Character, viewed.Id.Server).Any(log => string.Equals(log.Path, path, StringComparison.OrdinalIgnoreCase));
 
     private void MarkLogDirty(string path)
     {
@@ -1142,16 +1236,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void NoteViewedLogGrowth()
     {
-        var path = ActiveWhoLogPath();
-        if (string.IsNullOrWhiteSpace(path))
+        foreach (var path in ActiveWhoLogPaths())
         {
-            return;
-        }
-
-        var cursor = _whoScans.TryGetValue(path, out var scan) ? scan.Length : 0;
-        if (GrewPast(path, cursor))
-        {
-            _dirtyLogs.Add(path);
+            var cursor = _whoScans.TryGetValue(path, out var scan) ? scan.Length : 0;
+            if (GrewPast(path, cursor))
+            {
+                _dirtyLogs.Add(path);
+            }
         }
     }
 
@@ -1189,16 +1280,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         return;
                     }
 
+                    var raceBefore = ViewedRace();
                     _whoScans[path] = scan;
+                    if (!ReferenceEquals(scan, previous) && IsViewedLog(path))
+                    {
+                        RefreshRaceNames(raceBefore);
+                    }
+
                     if (!ReferenceEquals(scan, previous))
                     {
                         _store.SaveLogCursor(scan);
                         ApplyWhoSighting(scan, previous);
                     }
 
-                    if (string.Equals(_whoPath, path, StringComparison.OrdinalIgnoreCase))
+                    if (_whoPath is not null && IsViewedLog(path) && ViewedLoadout is { } shown)
                     {
-                        ShowSuggestions(scan);
+                        ShowSuggestions(CombinedWhoScan(shown.Id));
                     }
                 }
                 finally
@@ -1260,11 +1357,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!WhoLog.TryParseLogFileName(scan.Path, out var character, out var server))
+        if (!WhoLog.TryParseLogFileName(scan.Path, out var name, out var server))
         {
             return;
         }
 
+        // An alias is the same character, so its /who updates the character's loadouts.
+        var character = _aliases.CharacterFor(name, server);
+        var combined = CombinedWhoScan(character, server) ?? scan;
         var targets = new List<DiscoveredLoadout>();
         if (NewestGameLoadout(character, server) is { } active)
         {
@@ -1299,7 +1399,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
 
-            ApplyWhoLevel(loadout, scan, latest);
+            ApplyWhoLevel(loadout, combined, latest);
         }
 
         RefreshOptionText();
@@ -2183,7 +2283,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             _suggestionLevelEdited = true;
-            if (int.TryParse(_suggestionLevelText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level is >= 1 and <= 125)
+            if (int.TryParse(_suggestionLevelText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level is >= MinCharacterLevel and <= MaxCharacterLevel)
             {
                 _suggestionLevel = level;
                 QueueAdvisor();
@@ -2256,7 +2356,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             Raise(nameof(SelectedSpellDetail));
             Raise(nameof(DisplayedSpellDetail));
-            Raise(nameof(DisplayedSpellUpgrade));
+            RaiseUpgradePanel();
         }
     }
 
@@ -2296,8 +2396,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>The spell under the pointer, or the selected spell when the pointer is not over a panel.</summary>
     public ISpellDetails? DisplayedSpellDetail => _hoveredSpellDetail ?? SelectedSpellDetail;
 
-    /// <summary>The upgrade for the selected gem. The capsule under the pointer replaces it while the pointer is there.</summary>
-    public ISpellDetails? DisplayedSpellUpgrade => _hoveredUpgrade ?? _selectedGem?.Upgrade;
+    /// <summary>The gem whose upgrades the Spell Upgrade panel shows: the one whose capsule is under the pointer, otherwise the selected gem.</summary>
+    private SpellGem? UpgradeGem => _hoveredUpgradeGem ?? _selectedGem;
+
+    /// <summary>The scribed upgrade for <see cref="UpgradeGem"/>, or every usable upgrade when there is no spellbook export.</summary>
+    public ISpellDetails? DisplayedSpellUpgrade => UpgradeGem?.Upgrade;
+
+    public bool HasScribedUpgrade => DisplayedSpellUpgrade is not null;
+
+    /// <summary>Without a spellbook export every upgrade is offered, so the one sub-panel is just "Upgrade".</summary>
+    public string ScribedUpgradeTitle => _spellbook is null ? "Upgrade" : "In your spellbook";
+
+    /// <summary>
+    /// A stronger spell that isn't scribed, shown in its own sub-panel under <see cref="DisplayedSpellUpgrade"/> for the same gem.
+    /// Only found when a spellbook export says which spells are scribed.
+    /// </summary>
+    public ISpellDetails? DisplayedUnscribedUpgrade => UpgradeGem?.UnscribedUpgrade;
+
+    public bool HasUnscribedUpgrade => DisplayedUnscribedUpgrade is not null;
+
+    private void RaiseUpgradePanel()
+    {
+        Raise(nameof(DisplayedSpellUpgrade));
+        Raise(nameof(HasScribedUpgrade));
+        Raise(nameof(ScribedUpgradeTitle));
+        Raise(nameof(DisplayedUnscribedUpgrade));
+        Raise(nameof(HasUnscribedUpgrade));
+    }
 
     public void HoverSpell(ISpellDetails spell)
     {
@@ -2323,26 +2448,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(DisplayedSpellDetail));
     }
 
-    public void HoverUpgrade(ISpellDetails spell)
+    public void HoverUpgrade(SpellGem gem)
     {
-        if (ReferenceEquals(_hoveredUpgrade, spell))
+        if (ReferenceEquals(_hoveredUpgradeGem, gem))
         {
             return;
         }
 
-        _hoveredUpgrade = spell;
-        Raise(nameof(DisplayedSpellUpgrade));
+        _hoveredUpgradeGem = gem;
+        RaiseUpgradePanel();
     }
 
-    public void ClearUpgradeHover(ISpellDetails spell)
+    public void ClearUpgradeHover(SpellGem gem)
     {
-        if (!ReferenceEquals(_hoveredUpgrade, spell))
+        if (!ReferenceEquals(_hoveredUpgradeGem, gem))
         {
             return;
         }
 
-        _hoveredUpgrade = null;
-        Raise(nameof(DisplayedSpellUpgrade));
+        _hoveredUpgradeGem = null;
+        RaiseUpgradePanel();
+    }
+
+    private void ClearUpgradeHover()
+    {
+        if (_hoveredUpgradeGem is { } gem)
+        {
+            ClearUpgradeHover(gem);
+        }
     }
 
     public bool CanDeleteSpellSet => _selectedSpellSet is not null;
@@ -4423,6 +4556,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         WatchGameFiles();
         _sharedInventoryBags = null;
         _catalog = LoadoutDiscovery.Discover(GameDirectory).ToList();
+        _aliases = CharacterAliases.Read(GameDirectory, _catalog.Select(loadout => loadout.Id));
         RebuildOptions();
         ReportFoundLoadouts();
     }
@@ -4544,8 +4678,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private DateTime? LastWho(DiscoveredLoadout loadout)
     {
-        var path = WhoLog.PathFor(GameDirectory, loadout.Id.Character, loadout.Id.Server);
-        return _whoScans.TryGetValue(path, out var scan)
+        return CombinedWhoScan(loadout.Id) is { } scan
             ? WhoLog.LastSeen(scan.Sightings, CharacterClasses.Parse(_store.GetLabel(loadout.Id)))
             : null;
     }
@@ -4965,9 +5098,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         NoteGameChange(Path.Combine(GameDirectory, GameFolderWatch.ClientFileName));
-        if (ActiveWhoLogPath() is { } log && File.Exists(log))
+        foreach (var log in ActiveWhoLogPaths())
         {
-            MarkLogDirty(log);
+            if (File.Exists(log))
+            {
+                MarkLogDirty(log);
+            }
         }
     }
 
@@ -5112,6 +5248,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         return WhoLog.PathFor(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+    }
+
+    /// <summary>The viewed character's log, then its aliases' logs.</summary>
+    private IReadOnlyList<string> ActiveWhoLogPaths()
+    {
+        if (ViewedLoadout is { } viewed && !string.IsNullOrWhiteSpace(GameDirectory))
+        {
+            return WhoLogs(viewed.Id.Character, viewed.Id.Server).Select(log => log.Path).ToList();
+        }
+
+        return ActiveWhoLogPath() is { } path ? [path] : [];
     }
 
     private void ApplyExternalChanges()
@@ -5641,7 +5788,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void ReloadInventory(bool announce)
     {
         var viewed = ViewedLoadout;
-        _inventory = viewed is null ? null : InventoryExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        _inventoryOwner = viewed is null
+            ? null
+            : InventoryExport.NewestOwner(GameDirectory, NamesFor(viewed.Id), viewed.Id.Server);
+        _inventory = viewed is null || _inventoryOwner is null ? null : InventoryExport.TryLoad(GameDirectory, _inventoryOwner, viewed.Id.Server);
         ReloadSpellbook(viewed);
         foreach (var item in _sections)
         {
@@ -5653,14 +5803,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RebuildCanvas();
         if (announce && _inventory is not null)
         {
-            Status = $"Bag slots updated from {InventoryExport.FileName(viewed!.Id.Character, viewed.Id.Server)}.";
+            Status = $"Bag slots updated from {InventoryExport.FileName(_inventoryOwner ?? viewed!.Id.Character, viewed!.Id.Server)}.";
         }
     }
 
     /// <summary>Reads the character's spellbook exports. Spell upgrades are searched again when the scribed spells change.</summary>
     private void ReloadSpellbook(DiscoveredLoadout? viewed)
     {
-        var book = viewed is null ? null : SpellbookExport.TryLoad(GameDirectory, viewed.Id.Character, viewed.Id.Server);
+        var book = viewed is null ? null : SpellbookExport.TryLoad(GameDirectory, NamesFor(viewed.Id), viewed.Id.Server);
         var changed = book?.WrittenAt != _spellbook?.WrittenAt || book?.Count != _spellbook?.Count;
         _spellbook = book;
         if (changed)
@@ -5681,7 +5831,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var who = $"{viewed.Id.Character} on {FormatServerName(viewed.Id.Server)}";
-        var file = InventoryExport.FileName(viewed.Id.Character, viewed.Id.Server);
+        var file = InventoryExport.FileName(_inventoryOwner ?? viewed.Id.Character, viewed.Id.Server);
         var source = $"Bag names and slot counts come from {file}, which the game writes to its folder when you type the command below "
             + $"in the EverQuest chat box while logged in to {who}.";
         const string refresh = "Run it again whenever you swap bags. This window picks up the new file automatically.";
@@ -6663,7 +6813,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SelectedHotbarPage,
             MemorizedGems(),
             Abilities().ButtonName,
-            SpellButton);
+            SpellButton,
+            ViewedRace());
         for (var slot = 1; slot <= 12; slot++)
         {
             var row = new HotbarRow(SelectedHotbarPage, slot, section, MarkEdited);
@@ -6756,7 +6907,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var spellId = face.SpellId;
-        ClearUpgradeHover(face);
+        ClearUpgradeHover();
         PlaceSpellOnGem(gem, spellId);
     }
 
@@ -6838,11 +6989,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool ClassHasSpells(int classIndex) => _spellCatalog?.ClassHasSpells(classIndex) == true;
 
+    private static int Identity(object? value)
+        => value is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
+
     private void RefreshSpellSearch()
     {
+        // Switching loadouts asks for the same list up to three times (class list refilled, then reselected). Building it
+        // costs real time with hundreds of spells, so a request that would build the same list again keeps the one shown.
+        // The key holds everything the list is built from. The catalog, icons, and spell ranks are replaced, never changed
+        // in place, so their identity marks a reload.
+        var text = _spellSearchText.Trim();
+        var casterLevel = CasterLevel();
+        var key = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Identity(_spellCatalog)}:{_spellCatalog?.Count}|{text}|{string.Join(",", _spellClassChoice?.Classes ?? [])}|{_spellLevelDescending}|{_spellNameAscending}|{_spellSortByLevel}|{casterLevel}|{Identity(_spellPowers)}|{string.Join(",", _loadoutClasses)}|{GameDirectory}|{_selectedSpellIconSet?.Number}|{Identity(_spellIcons)}");
+        if (key == _spellSearchKey)
+        {
+            return;
+        }
+
+        _spellSearchKey = key;
         var selectedId = _selectedSpellHit?.Id;
         SpellSearchResults.Clear();
-        var text = _spellSearchText.Trim();
         if (_spellCatalog is null)
         {
             SpellSearchNote = string.Empty;
@@ -6874,20 +7042,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var classes = _spellClassChoice.Classes;
-        var matches = _spellCatalog.SearchForClasses(text, classes, SpellCatalog.MaxSearchLevel, int.MaxValue, _spellLevelDescending, _spellNameAscending, _spellSortByLevel);
+        var matches = _spellCatalog.SearchForClasses(text, classes, SpellCatalog.MaxSearchLevel, int.MaxValue, _spellLevelDescending, _spellNameAscending, _spellSortByLevel, spell => PowerRank(spell.Name));
         SpellSearchHit? restored = null;
+        // The caster level comes from the /who logs, so it is read once above, not once per spell.
+        var icons = Icons();
         foreach (var spell in matches)
         {
+            var rank = PowerRank(spell.Name);
             var hit = new SpellSearchHit(
                 spell.Id,
                 PowerName(spell.Name),
                 ClassLevel(spell, classes),
                 SpellUnusable(spell),
-                Icons().For(spell.Icon),
-                SpellPresentation.Describe(spell, _spellCatalog.Description(spell.Id), CasterLevel()),
-                SpellPresentation.EffectText(spell, _spellCatalog, CasterLevel(), PowerRank(spell.Name)),
-                SpellPresentation.Lines(spell, _spellCatalog.SpellLine(spell.Id), CasterLevel(), PowerRank(spell.Name)),
-                SpellPresentation.EffectLines(spell, _spellCatalog, CasterLevel(), PowerRank(spell.Name)));
+                icons.For(spell.Icon),
+                SpellPresentation.Describe(spell, _spellCatalog.Description(spell.Id), casterLevel),
+                SpellPresentation.EffectText(spell, _spellCatalog, casterLevel, rank),
+                SpellPresentation.Lines(spell, _spellCatalog.SpellLine(spell.Id), casterLevel, rank),
+                SpellPresentation.EffectLines(spell, _spellCatalog, casterLevel, rank));
             SpellSearchResults.Add(hit);
             if (selectedId == hit.Id)
             {
@@ -6929,9 +7100,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Raise(nameof(DisplayedSpellDetail));
         }
 
-        if (e.PropertyName is nameof(SpellGem.Upgrade) or nameof(SpellGem.HasUpgrade))
+        if (e.PropertyName is nameof(SpellGem.Upgrade) or nameof(SpellGem.HasUpgrade) or nameof(SpellGem.UnscribedUpgrade))
         {
-            Raise(nameof(DisplayedSpellUpgrade));
+            RaiseUpgradePanel();
         }
     }
 
@@ -6950,9 +7121,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return stored;
         }
 
-        if (_whoPath is null || !_whoScans.TryGetValue(_whoPath, out var scan) || scan.Sightings.Count == 0)
+        if (_whoPath is null || ViewedLoadout is not { } shown || CombinedWhoScan(shown.Id) is not { } scan || scan.Sightings.Count == 0)
         {
-            return SpellCatalog.MaxSearchLevel;
+            return SpellCatalog.MaxCharacterLevel;
         }
 
         WhoSighting? match = null;
@@ -6969,7 +7140,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var level = (match ?? scan.Sightings[0]).Level;
-        return level is >= 1 and <= 125 ? level : SpellCatalog.MaxSearchLevel;
+        return level is >= MinCharacterLevel and <= MaxCharacterLevel ? level : SpellCatalog.MaxCharacterLevel;
     }
 
     private void ApplyCasterLevel()
@@ -7007,14 +7178,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private static string ClassLevel(SpellInfo spell, IReadOnlyList<int> classes)
+    private string ClassLevel(SpellInfo spell, IReadOnlyList<int> classes)
     {
-        if (spell.BestWithin(classes, SpellCatalog.MaxSearchLevel) is not { } best)
+        if (spell.BestWithin(classes, SpellCatalog.MaxSearchLevel, PowerRank(spell.Name)) is not { } best)
         {
             return string.Empty;
         }
 
-        return $"{CharacterClasses.Codes[best.Class]} {best.Level}";
+        return SpellPower.ClassLevel(best.Class, best.Level, PowerRank(spell.Name));
     }
 
     private bool SpellUnusable(SpellInfo spell)
@@ -7424,6 +7595,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var race = ViewedRace();
         var chatWindows = ChatLayout.Read(document.Find("ChatManager"));
         var layouts = ActiveLayout.Read(document, _skinName);
         var windows = new List<LayoutWindow>();
@@ -7488,7 +7660,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     page: 1,
                     MemorizedGems(),
                     Abilities().ButtonName,
-                    SpellButton);
+                    SpellButton,
+                    race);
             }
             else if (StanceBars.IsWindow(section.Name))
             {
@@ -8325,7 +8498,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         SuggestionNote = string.Empty;
-        var key = string.Create(CultureInfo.InvariantCulture, $"{_suggestionLevel}|{string.Join(",", _loadoutClasses)}");
+        // A ranked spell joins the pool once its rank brings it within the level, so new ranks rebuild the pool.
+        var powers = _spellPowers;
+        var key = string.Create(CultureInfo.InvariantCulture, $"{_suggestionLevel}|{string.Join(",", _loadoutClasses)}|{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(powers)}");
         if (key == _advisorKey && _advisorDrafts.Count > 0)
         {
             ShowDrafts();
@@ -8341,7 +8516,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Task.Run(() =>
         {
             var pool = new List<SpellScore>();
-            foreach (var spell in catalog.UsableBy(classes, level))
+            foreach (var spell in catalog.UsableBy(classes, level, spell => powers.TryGetValue(spell.Name, out var rank) ? rank : 0))
             {
                 var score = SpellAdvisor.Score(spell, level);
                 if (score.Role is null || score.Points <= 0)
@@ -8446,7 +8621,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return new SuggestedSpellPage(draft.Kind, KindName(draft.Kind), faces);
     }
 
-    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level, string upgradeGain = "")
+    private SuggestedGemFace MakeFace(SpellInfo spell, int number, SpellCatalog catalog, SpellIcons icons, int level, string upgradeGain = "", bool notScribed = false)
     {
         var details = SpellPresentation.Lines(spell, catalog.SpellLine(spell.Id), level, PowerRank(spell.Name));
         if (upgradeGain.Length > 0)
@@ -8455,9 +8630,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var levels = string.Empty;
-        if (spell.BestWithin(_loadoutClasses, level) is { } best)
+        if (spell.BestWithin(_loadoutClasses, level, PowerRank(spell.Name)) is { } best)
         {
-            levels = $"{CharacterClasses.Codes[best.Class]} {best.Level}";
+            levels = SpellPower.ClassLevel(best.Class, best.Level, PowerRank(spell.Name));
         }
 
         var name = PowerName(spell.Name);
@@ -8479,6 +8654,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             EffectText = SpellPresentation.EffectText(spell, catalog, level, PowerRank(spell.Name)),
             EffectLines = SpellPresentation.EffectLines(spell, catalog, level, PowerRank(spell.Name)),
             Details = details,
+            NotScribed = notScribed,
         };
     }
 
@@ -8534,12 +8710,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var path = ActiveWhoLogPath();
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        // The character's log and its aliases' logs: they are one character with one set of spell ranks.
+        var paths = ActiveWhoLogPaths().Where(File.Exists).ToList();
+        if (paths.Count == 0)
         {
             return;
         }
 
+        var path = string.Join("|", paths);
         if (!force && _powerCache.TryGetValue(path, out var cached))
         {
             if (!ReferenceEquals(cached, _spellPowers))
@@ -8571,7 +8749,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var powers = await Task.Run(() => SpellPower.ReadFile(path, names, progress, token), token);
+            var powers = await Task.Run(() => SpellPower.ReadFiles(paths, names, progress, token), token);
             if (token.IsCancellationRequested || !ReferenceEquals(_powerScan, scan) || _disposed)
             {
                 return;
@@ -8610,9 +8788,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             RefreshSpellSearch();
         }
 
-        if (ShowSpellSuggestions && _advisorDrafts.Count > 0)
+        if (ShowSpellSuggestions)
         {
-            ShowDrafts();
+            QueueAdvisor();
         }
 
         if (ShowSpells)
@@ -8657,8 +8835,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Task.Run(() =>
         {
             // With a spellbook export, only spells the character has scribed are offered. Without one, every usable spell is.
-            var castable = catalog.UsableBy(classes, level).Where(spell => book is null || book.Has(spell)).ToList();
+            // With one, the best upgrade from every usable spell is also kept when it isn't scribed, so the panel can show what to get next.
+            var usable = catalog.UsableBy(classes, level, PowerOf).ToList();
+            var castable = book is null ? usable : usable.Where(book.Has).ToList();
             var found = new Dictionary<int, Dictionary<int, (int SpellId, string Gain)>>();
+            var unscribed = new Dictionary<int, Dictionary<int, (int SpellId, string Gain)>>();
+            SpellInfo? Lookup(int id) => catalog.TryGet(id, out var proc) ? proc : null;
+            void Keep(Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> into, int index, SpellUpgrades.GemUpgrade upgrade)
+            {
+                if (!into.TryGetValue(index, out var upgrades))
+                {
+                    upgrades = [];
+                    into[index] = upgrades;
+                }
+
+                upgrades[upgrade.GemNumber] = (upgrade.Spell.Id, SpellUpgrades.Describe(upgrade.Gain, SpellScale.KindOf(upgrade.Spell, level)));
+            }
+
             foreach (var (index, ids) in sets)
             {
                 var gems = new SpellInfo?[ids.Length];
@@ -8667,19 +8860,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     gems[slot] = catalog.TryGet(ids[slot], out var spell) ? spell : null;
                 }
 
-                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf, minimumGain, id => catalog.TryGet(id, out var proc) ? proc : null))
+                foreach (var upgrade in SpellUpgrades.Find(gems, castable, classes, level, PowerOf, minimumGain, Lookup))
                 {
-                    if (!found.TryGetValue(index, out var upgrades))
-                    {
-                        upgrades = [];
-                        found[index] = upgrades;
-                    }
+                    Keep(found, index, upgrade);
+                }
 
-                    upgrades[upgrade.GemNumber] = (upgrade.Spell.Id, SpellUpgrades.Describe(upgrade.Gain, SpellScale.KindOf(upgrade.Spell, level)));
+                if (book is not null)
+                {
+                    foreach (var upgrade in SpellUpgrades.FindUnscribed(gems, usable, book.Has, classes, level, PowerOf, minimumGain, Lookup))
+                    {
+                        Keep(unscribed, index, upgrade);
+                    }
                 }
             }
 
-            return found;
+            return (Found: found, Unscribed: unscribed);
         }).ContinueWith(task =>
         {
             if (generation != _upgradeGeneration || task.IsFaulted || task.IsCanceled || _disposed)
@@ -8694,7 +8889,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     return;
                 }
 
-                ApplyGemUpgrades(task.Result, catalog, level);
+                ApplyGemUpgrades(task.Result.Found, task.Result.Unscribed, catalog, level);
             }
 
             if (context is null)
@@ -8708,32 +8903,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    private void ApplyGemUpgrades(Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> found, SpellCatalog catalog, int level)
+    private void ApplyGemUpgrades(
+        Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> found,
+        Dictionary<int, Dictionary<int, (int SpellId, string Gain)>> unscribed,
+        SpellCatalog catalog,
+        int level)
     {
         var icons = Icons();
+        ISpellDetails? Face(Dictionary<int, (int SpellId, string Gain)>? upgrades, int gemNumber, bool notScribed)
+            => upgrades is not null
+                && upgrades.TryGetValue(gemNumber, out var upgrade)
+                && catalog.TryGet(upgrade.SpellId.ToString(CultureInfo.InvariantCulture), out var spell)
+                    ? MakeFace(spell, gemNumber, catalog, icons, level, upgrade.Gain, notScribed)
+                    : null;
+
         foreach (var row in SpellRows)
         {
             found.TryGetValue(row.Index, out var upgrades);
+            unscribed.TryGetValue(row.Index, out var unscribedUpgrades);
             foreach (var gem in row.Gems)
             {
-                ISpellDetails? face = null;
-                if (upgrades is not null
-                    && upgrades.TryGetValue(gem.Number, out var upgrade)
-                    && catalog.TryGet(upgrade.SpellId.ToString(CultureInfo.InvariantCulture), out var spell))
-                {
-                    face = MakeFace(spell, gem.Number, catalog, icons, level, upgrade.Gain);
-                }
-
-                var previous = gem.Upgrade;
-                gem.SetUpgrade(face);
-                if (previous is not null && !ReferenceEquals(previous, face) && ReferenceEquals(_hoveredUpgrade, previous))
-                {
-                    ClearUpgradeHover(previous);
-                }
+                gem.SetUpgrade(Face(upgrades, gem.Number, notScribed: false));
+                gem.SetUnscribedUpgrade(Face(unscribedUpgrades, gem.Number, notScribed: true));
             }
         }
 
         RaiseSpellSetTools();
+        RaiseUpgradePanel();
     }
 
     private void ClearGemUpgrades()
@@ -8742,15 +8938,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             foreach (var gem in row.Gems)
             {
-                var previous = gem.Upgrade;
                 gem.SetUpgrade(null);
-                if (previous is not null && ReferenceEquals(_hoveredUpgrade, previous))
-                {
-                    ClearUpgradeHover(previous);
-                }
+                gem.SetUnscribedUpgrade(null);
             }
         }
 
         RaiseSpellSetTools();
+        RaiseUpgradePanel();
     }
 }

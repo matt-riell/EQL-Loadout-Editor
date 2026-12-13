@@ -7,6 +7,12 @@ namespace EqlLoadouts.Core.Content;
 public sealed record WhoSighting(IReadOnlyList<int> Classes, int Level, DateTime LastSeen, int Count)
 {
     public string ClassText => CharacterClasses.Format(Classes);
+
+    /// <summary>
+    /// The newest playable race shown in parentheses after the name for these classes, such as "Iksar".
+    /// Null when no line showed one. An illusion's race, such as Werewolf, is not kept.
+    /// </summary>
+    public string? Race { get; init; }
 }
 
 /// <summary>The result of reading a log up to <see cref="Length"/> bytes, so a later scan can read only what was appended.</summary>
@@ -134,14 +140,54 @@ public static class WhoLog
         return level;
     }
 
+    /// <summary>
+    /// The races a loadout can be: the game's "Race Reincarnation" list in dbstr_us.txt, less Drakkin, which was removed.
+    /// /who shows an illusion's race, such as Werewolf or Ancient Wolf, so a race outside this list is not the loadout's.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PlayableRaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Barbarian", "Dark Elf", "Dwarf", "Erudite", "Froglok", "Gnome", "Half Dark Elf", "Half Elf",
+        "Halfling", "High Elf", "Human", "Iksar", "Kerran", "Ogre", "Troll", "Wood Elf",
+    };
+
+    /// <summary>
+    /// Each loadout has its own race, as it has its own classes. This is the race from the newest /who whose classes are
+    /// the same set as <paramref name="classes"/>, in any order, that showed a playable race. Null when none did.
+    /// </summary>
+    public static string? RaceFor(IEnumerable<WhoSighting> sightings, IReadOnlyList<int> classes)
+    {
+        if (classes.Count == 0)
+        {
+            return null;
+        }
+
+        WhoSighting? newest = null;
+        foreach (var sighting in sightings)
+        {
+            if (sighting.Race is { Length: > 0 }
+                && SameClasses(sighting.Classes, classes)
+                && (newest is null || sighting.LastSeen > newest.LastSeen))
+            {
+                newest = sighting;
+            }
+        }
+
+        return newest?.Race;
+    }
+
     public static IReadOnlyList<WhoSighting> Merge(IReadOnlyList<WhoSighting> earlier, IReadOnlyList<WhoSighting> later)
     {
         var merged = earlier.ToDictionary(sighting => sighting.ClassText, StringComparer.Ordinal);
         foreach (var sighting in later)
         {
-            merged[sighting.ClassText] = merged.TryGetValue(sighting.ClassText, out var known)
-                ? (sighting.LastSeen >= known.LastSeen ? sighting : known) with { Count = known.Count + sighting.Count }
-                : sighting;
+            if (!merged.TryGetValue(sighting.ClassText, out var known))
+            {
+                merged[sighting.ClassText] = sighting;
+                continue;
+            }
+
+            var (newer, older) = sighting.LastSeen >= known.LastSeen ? (sighting, known) : (known, sighting);
+            merged[sighting.ClassText] = newer with { Count = known.Count + sighting.Count, Race = newer.Race ?? older.Race };
         }
 
         return merged.Values.OrderByDescending(sighting => sighting.LastSeen).ToList();
@@ -152,7 +198,7 @@ public static class WhoLog
     {
         var needle = $"] {character} ";
         var pattern = new Regex(
-            $@"^\[(?<time>[^\]]+)\]\s+(?:\S+\s+)?\[(?<level>\d+) (?<classes>[A-Z]{{3}}(?:/[A-Z]{{3}}){{0,2}})\] {Regex.Escape(character)} ",
+            $@"^\[(?<time>[^\]]+)\]\s+(?:\S+\s+)?\[(?<level>\d+) (?<classes>[A-Z]{{3}}(?:/[A-Z]{{3}}){{0,2}})\] {Regex.Escape(character)} (?:\((?<race>[^)]+)\))?",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var sightings = new Dictionary<string, WhoSighting>(StringComparer.Ordinal);
         foreach (var line in lines)
@@ -176,12 +222,17 @@ public static class WhoLog
                 continue;
             }
 
+            // An illusion's race is dropped, so the last playable race seen for these classes is kept.
+            var race = match.Groups["race"] is { Success: true } group && group.Value.Trim() is { Length: > 0 } named
+                && PlayableRaces.Contains(named)
+                    ? named
+                    : null;
             var key = CharacterClasses.Format(classes);
             sightings[key] = sightings.TryGetValue(key, out var known)
                 ? seen >= known.LastSeen
-                    ? new WhoSighting(classes, level, seen, known.Count + 1)
+                    ? new WhoSighting(classes, level, seen, known.Count + 1) { Race = race ?? known.Race }
                     : known with { Count = known.Count + 1 }
-                : new WhoSighting(classes, level, seen, 1);
+                : new WhoSighting(classes, level, seen, 1) { Race = race };
         }
 
         return sightings.Values.OrderByDescending(sighting => sighting.LastSeen).ToList();

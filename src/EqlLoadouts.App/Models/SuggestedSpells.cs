@@ -31,6 +31,14 @@ public sealed class SuggestedGemFace : ISpellDetails
 
     public bool HasUpgrade => false;
 
+    public bool HasAnyUpgrade => false;
+
+    public bool UpgradeIsUnscribed => false;
+
+    public string UpgradeTip => string.Empty;
+
+    public bool NotScribed { get; init; }
+
     public ImageSource? Icon { get; init; }
 
     public string Name { get; init; } = string.Empty;

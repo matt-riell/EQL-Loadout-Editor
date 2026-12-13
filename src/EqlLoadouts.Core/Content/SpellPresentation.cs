@@ -123,9 +123,9 @@ public static partial class SpellPresentation
     {
         var casting = spell.Casting;
         var lines = new List<SpellDetailLine>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         var kind = SpellScale.KindOf(spell, level);
-        power = Math.Clamp(power, 0, 10);
+        power = Math.Clamp(power, 0, SpellPower.MaxRank);
         var usable = spell.UsableBy();
         if (usable.Count == 0)
         {
@@ -141,13 +141,16 @@ public static partial class SpellPresentation
         }
         else
         {
-            Add(lines, "Classes", Classes(spell));
+            // A ranked spell needs a lower level. The game prints NEC(48) (43), with the effective level in green.
+            var effective = EffectiveClasses(spell, power);
+            Add(lines, "Classes", Classes(spell), effective, SpellValueTone.Benefit);
         }
 
         // Level and skill, then duration directly above mana. Resist follows reuse, then target and range.
+        // The game's Level line shows the effective level.
         if (usable.Count == 1)
         {
-            Add(lines, "Level", usable[0].Level.ToString(CultureInfo.InvariantCulture));
+            Add(lines, "Level", SpellPower.EffectiveLevel(usable[0].Level, power).ToString(CultureInfo.InvariantCulture));
         }
 
         Add(lines, "Skill", SkillName(casting.Skill));
@@ -230,8 +233,8 @@ public static partial class SpellPresentation
         var lines = new List<SpellDetailLine>();
         var sentences = new List<SpellDetailLine>();
         var links = new List<int>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
-        power = Math.Clamp(power, 0, 10);
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
+        power = Math.Clamp(power, 0, SpellPower.MaxRank);
         foreach (var slot in Slots(spell.Casting.Effects))
         {
             if (slot.Spa == WeaponProc && slot.Base > 0)
@@ -299,7 +302,7 @@ public static partial class SpellPresentation
         var blocks = new List<string>();
         var sentences = new List<string>();
         var links = new List<int>();
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         foreach (var slot in Slots(spell.Casting.Effects))
         {
             if (slot.Spa == WeaponProc && slot.Base > 0)
@@ -659,7 +662,7 @@ public static partial class SpellPresentation
         // The spell window prints the duration at the character's level. A loadout does not store
         // that level, so an unknown level uses the cap. The scribe level (38 for a shaman slow)
         // prints 02:06 where a level 50 window shows 02:42 and a level 40 window shows 02:12.
-        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxSearchLevel;
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
         return TimeFromTicks(Ticks(level, spell.DurationFormula, spell.Duration));
     }
 
@@ -867,6 +870,28 @@ public static partial class SpellPresentation
         return usable.Count == 0
             ? string.Empty
             : string.Join(", ", usable.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{CharacterClasses.Codes[entry.Class]}({entry.Level})")));
+    }
+
+    /// <summary>
+    /// Effective levels for a ranked spell: "43" for one class, "ENC(39), NEC(43)" for several.
+    /// Empty when the rank does not lower the level.
+    /// </summary>
+    private static string EffectiveClasses(SpellInfo spell, int power)
+    {
+        var usable = spell.UsableBy();
+        if (usable.Count == 0 || usable.All(entry => SpellPower.EffectiveLevel(entry.Level, power) == entry.Level))
+        {
+            return string.Empty;
+        }
+
+        if (usable.Count == 1)
+        {
+            return SpellPower.EffectiveLevel(usable[0].Level, power).ToString(CultureInfo.InvariantCulture);
+        }
+
+        return string.Join(", ", usable.Select(entry => string.Create(
+            CultureInfo.InvariantCulture,
+            $"{CharacterClasses.Codes[entry.Class]}({SpellPower.EffectiveLevel(entry.Level, power)})")));
     }
 
     private static string TimeFromTicks(int ticks)
