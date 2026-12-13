@@ -172,14 +172,15 @@ public sealed class SpellCatalog
 {
     public const string FileName = "spells_us.txt";
 
-    /// <summary>
-    /// Spell search only lists spells a selected class can use at this level or below. It is above
-    /// <see cref="MaxCharacterLevel"/> because Rulers of Kunark scrolls for levels 51 to 60 already drop.
-    /// </summary>
-    public const int MaxSearchLevel = 60;
-
     /// <summary>The Rulers of Kunark level cap. A character, a loadout, or a /who line can be level 1 to this.</summary>
     public const int MaxCharacterLevel = 55;
+
+    /// <summary>
+    /// Spell search only lists spells a selected class can use at this level or below. Power rank lowers a spell's
+    /// effective level by half the rank, so a character at <see cref="MaxCharacterLevel"/> can cast a spell up to
+    /// <see cref="SpellPower.MaxRank"/> / 2 levels higher: 55 + 5 = 60, such as a level 60 spell at power X or XI.
+    /// </summary>
+    public const int MaxSearchLevel = MaxCharacterLevel + SpellPower.MaxRank / 2;
 
     private const int RangeField = 4;
     private const int AreaRangeField = 5;

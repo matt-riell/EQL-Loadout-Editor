@@ -79,23 +79,33 @@ public class SpellCatalogTests
     }
 
     /// <summary>
-    /// The Rulers of Kunark level cap is 55, but scrolls for levels 51 to 60 already drop. Search lists them all,
-    /// while a character at the cap can only use spells up to 55.
+    /// The Rulers of Kunark level cap is 55, but power rank lowers a spell's effective level by half the rank. A level 55
+    /// character can cast Gangrenous Touch of Zum`uul, a level 60 Necromancer spell, at power X or XI (60 - 5 = 55),
+    /// but not at power IX (60 - 4 = 56). So search reaches 60, the highest level rank XI brings down to 55.
     /// </summary>
-    [Fact]
-    public void Characters_stop_at_55_while_search_reaches_60()
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    public void A_level_55_character_casts_a_level_60_spell_at_power_X(int power, bool usable)
     {
         const int Necromancer = 10;
         var catalog = SpellCatalog.Parse(
         [
             FullSpellLine(300, "Cap Bolt", 1, 0, 0, 0, (Necromancer, 55)),
-            FullSpellLine(301, "Future Bolt", 1, 0, 0, 0, (Necromancer, 58)),
+            FullSpellLine(301, "Gangrenous Touch of Zum`uul", 1, 0, 0, 0, (Necromancer, 60)),
+            FullSpellLine(302, "Planar Bolt", 1, 0, 0, 0, (Necromancer, 61)),
         ]);
+        int PowerOf(SpellInfo spell) => spell.Id is 301 or 302 ? power : 0;
 
         Assert.Equal(55, SpellCatalog.MaxCharacterLevel);
-        Assert.True(SpellCatalog.MaxCharacterLevel < SpellCatalog.MaxSearchLevel);
-        Assert.Equal([300], catalog.UsableBy([Necromancer], SpellCatalog.MaxCharacterLevel).Select(spell => spell.Id));
-        Assert.Equal([301, 300], catalog.SearchForClasses("Bolt", [Necromancer], SpellCatalog.MaxSearchLevel, int.MaxValue).Select(spell => spell.Id));
+        Assert.Equal(60, SpellCatalog.MaxSearchLevel);
+        Assert.Equal(SpellCatalog.MaxCharacterLevel, SpellPower.EffectiveLevel(SpellCatalog.MaxSearchLevel, SpellPower.MaxRank));
+        Assert.Equal(
+            usable ? [300, 301] : [300],
+            catalog.UsableBy([Necromancer], SpellCatalog.MaxCharacterLevel, PowerOf).Select(spell => spell.Id).Order());
+        Assert.Equal([301, 300], catalog.SearchForClasses("o", [Necromancer], SpellCatalog.MaxSearchLevel, int.MaxValue).Select(spell => spell.Id));
     }
 
     [Fact]
