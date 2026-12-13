@@ -345,6 +345,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _spellNameAscending = true;
     private bool _spellSortByLevel = true;
     private SpellClassChoice? _spellClassChoice;
+    private string? _spellSearchKey;
     private bool _rebuildingSpellClasses;
     private SpellCatalog? _spellCatalog;
     private readonly Dictionary<string, Dictionary<string, int>> _powerCache = new(StringComparer.OrdinalIgnoreCase);
@@ -6988,11 +6989,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool ClassHasSpells(int classIndex) => _spellCatalog?.ClassHasSpells(classIndex) == true;
 
+    private static int Identity(object? value)
+        => value is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
+
     private void RefreshSpellSearch()
     {
+        // Switching loadouts asks for the same list up to three times (class list refilled, then reselected). Building it
+        // costs real time with hundreds of spells, so a request that would build the same list again keeps the one shown.
+        // The key holds everything the list is built from. The catalog, icons, and spell ranks are replaced, never changed
+        // in place, so their identity marks a reload.
+        var text = _spellSearchText.Trim();
+        var casterLevel = CasterLevel();
+        var key = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Identity(_spellCatalog)}:{_spellCatalog?.Count}|{text}|{string.Join(",", _spellClassChoice?.Classes ?? [])}|{_spellLevelDescending}|{_spellNameAscending}|{_spellSortByLevel}|{casterLevel}|{Identity(_spellPowers)}|{string.Join(",", _loadoutClasses)}|{GameDirectory}|{_selectedSpellIconSet?.Number}|{Identity(_spellIcons)}");
+        if (key == _spellSearchKey)
+        {
+            return;
+        }
+
+        _spellSearchKey = key;
         var selectedId = _selectedSpellHit?.Id;
         SpellSearchResults.Clear();
-        var text = _spellSearchText.Trim();
         if (_spellCatalog is null)
         {
             SpellSearchNote = string.Empty;
@@ -7026,18 +7044,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var classes = _spellClassChoice.Classes;
         var matches = _spellCatalog.SearchForClasses(text, classes, SpellCatalog.MaxSearchLevel, int.MaxValue, _spellLevelDescending, _spellNameAscending, _spellSortByLevel, spell => PowerRank(spell.Name));
         SpellSearchHit? restored = null;
+        // The caster level comes from the /who logs, so it is read once above, not once per spell.
+        var icons = Icons();
         foreach (var spell in matches)
         {
+            var rank = PowerRank(spell.Name);
             var hit = new SpellSearchHit(
                 spell.Id,
                 PowerName(spell.Name),
                 ClassLevel(spell, classes),
                 SpellUnusable(spell),
-                Icons().For(spell.Icon),
-                SpellPresentation.Describe(spell, _spellCatalog.Description(spell.Id), CasterLevel()),
-                SpellPresentation.EffectText(spell, _spellCatalog, CasterLevel(), PowerRank(spell.Name)),
-                SpellPresentation.Lines(spell, _spellCatalog.SpellLine(spell.Id), CasterLevel(), PowerRank(spell.Name)),
-                SpellPresentation.EffectLines(spell, _spellCatalog, CasterLevel(), PowerRank(spell.Name)));
+                icons.For(spell.Icon),
+                SpellPresentation.Describe(spell, _spellCatalog.Description(spell.Id), casterLevel),
+                SpellPresentation.EffectText(spell, _spellCatalog, casterLevel, rank),
+                SpellPresentation.Lines(spell, _spellCatalog.SpellLine(spell.Id), casterLevel, rank),
+                SpellPresentation.EffectLines(spell, _spellCatalog, casterLevel, rank));
             SpellSearchResults.Add(hit);
             if (selectedId == hit.Id)
             {
