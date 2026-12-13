@@ -1,3 +1,8 @@
 - Run the publish and signing commands from the repository root.
 - Compare a rebuild against the unsigned SHA-256, not the signed one, since signed hashes change every time.
 - Include the statement "I agree to the Contributor Agreement." in pull requests.
+- When changing the version to X.Y.Z, update all of these in the same commit:
+  - `<Version>X.Y.Z</Version>` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. Publish, the `artifacts\X.Y.Z` folder, and the hash use it.
+  - `<AssemblyVersion>X.Y.*</AssemblyVersion>` in the same file. Visual Studio and `dotnet build` use it. Its major and minor must match `Version`.
+  - Every version number in `README.md`: the zip name example, "Current version is", the `artifacts\X.Y.Z` folder, and the `Verify.ps1` path.
+  - Then publish from the repository root and copy `artifacts\X.Y.Z\hash.txt` to `expected_hash.txt`.
