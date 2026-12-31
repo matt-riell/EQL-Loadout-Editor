@@ -193,6 +193,36 @@ public partial class MainWindow : Window
 
         _syncing = false;
         SyncEditorTab();
+        SyncExaltationsRow();
+    }
+
+    /// <summary>The section that was selected when the Exaltations tab was opened.</summary>
+    private string? _exaltationsSection;
+
+    /// <summary>The Exaltations tab stays open through a sync. Picking a row in either list ends that.</summary>
+    private bool _keepExaltations;
+
+    /// <summary>While the Exaltations tab is open its row is the only one highlighted.</summary>
+    private void SyncExaltationsRow()
+    {
+        var open = EditorTabs.SelectedItem == ExaltationsTab;
+        _syncing = true;
+        if (open)
+        {
+            EditorList.SelectedItem = null;
+            SectionList.SelectedItems.Clear();
+        }
+
+        ExaltationsList.SelectedIndex = open ? 0 : -1;
+        _syncing = false;
+    }
+
+    private void ExaltationsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_syncing && ExaltationsList.SelectedIndex == 0)
+        {
+            EditorTabs.SelectedItem = ExaltationsTab;
+        }
     }
 
     private void SyncEditorTab()
@@ -203,6 +233,11 @@ public partial class MainWindow : Window
         if (current == RawTab && _viewModel.ShowRaw)
         {
             desired = RawTab;
+        }
+        else if (current == ExaltationsTab && _viewModel.ShowExaltationsTab && _keepExaltations && name == _exaltationsSection)
+        {
+            // The tab isn't tied to a section, so it stays until another section is picked.
+            desired = ExaltationsTab;
         }
         else if (name == "Socials" && MacrosTab.Visibility == Visibility.Visible)
         {
@@ -235,6 +270,8 @@ public partial class MainWindow : Window
         {
             _syncing = false;
         }
+
+        _viewModel.ExaltationsOpen = ReferenceEquals(desired, ExaltationsTab);
     }
 
     private void SourceServerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -328,6 +365,15 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>The selection may have moved while the list was hidden, so it is brought into view again.</summary>
+    private void WindowsPanel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.WindowsPanelExpanded && SectionList.SelectedItem is { } selected)
+        {
+            Dispatcher.BeginInvoke(() => SectionList.ScrollIntoView(selected), DispatcherPriority.Loaded);
+        }
+    }
+
     private void SectionFilter_Checked(object sender, RoutedEventArgs e)
     {
         Dispatcher.BeginInvoke(() =>
@@ -398,6 +444,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            _keepExaltations = false;
             _viewModel.SelectGroupWindows(group);
         }
 
@@ -413,6 +460,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _keepExaltations = false;
         _viewModel.SelectGroupWindows(group);
         e.Handled = true;
     }
@@ -438,6 +486,7 @@ public partial class MainWindow : Window
 
         if (row.Group is { } group)
         {
+            _keepExaltations = false;
             _viewModel.SelectGroupWindows(group);
         }
         else if (row.Item is { } item)
@@ -458,7 +507,10 @@ public partial class MainWindow : Window
         if (!_viewModel.TrySelectSection(item))
         {
             SyncSection();
+            return;
         }
+
+        _keepExaltations = false;
     }
 
     private void EditorList_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -505,6 +557,7 @@ public partial class MainWindow : Window
         var extend = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         if (extend)
         {
+            _keepExaltations = false;
             _viewModel.ExtendLayoutSelection(items);
             return;
         }
@@ -513,7 +566,10 @@ public partial class MainWindow : Window
         if (!_viewModel.TrySelectSection(clicked))
         {
             SyncSection();
+            return;
         }
+
+        _keepExaltations = false;
     }
 
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
@@ -1558,6 +1614,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        _exaltationsSection = _viewModel.SelectedSection?.Name;
+        _keepExaltations = EditorTabs.SelectedItem == ExaltationsTab;
+        if (_keepExaltations || _viewModel.ExaltationsOpen)
+        {
+            // Highlights the open tab's row, or the selected section's again.
+            SyncSection();
+        }
+
+        _viewModel.ExaltationsOpen = _keepExaltations;
         if (EditorTabs.SelectedItem == RawTab)
         {
             _viewModel.ReloadRawKeys();
@@ -2491,13 +2556,22 @@ public partial class MainWindow : Window
 
     private void NewerRelease_Click(object sender, RoutedEventArgs e)
     {
+        OpenPage(MainViewModel.ReleasesPage, "Update");
+    }
+
+    private void ItemDataPage_Click(object sender, RoutedEventArgs e) => OpenPage(MainViewModel.ItemDataPage, "Item data");
+
+    private void ItemDataLicense_Click(object sender, RoutedEventArgs e) => OpenPage(MainViewModel.ItemDataLicensePage, "Item data");
+
+    private void OpenPage(string address, string title)
+    {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(MainViewModel.ReleasesPage) { UseShellExecute = true })?.Dispose();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            MessageBox.Show(this, $"Could not open {MainViewModel.ReleasesPage}. {ex.Message}", "Update", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, $"Could not open {address}. {ex.Message}", title, MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 

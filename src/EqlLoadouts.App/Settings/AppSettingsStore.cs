@@ -85,6 +85,12 @@ public sealed class AppSettings
     /// <summary>0.5 through 4 in steps of 0.5. Null is x1.5.</summary>
     public double? SpellIconScale { get; set; }
 
+    /// <summary>The Character panel on the left stays open until the user collapses it.</summary>
+    public bool CharacterPanelExpanded { get; set; } = true;
+
+    /// <summary>The Windows panel on the left stays open until the user collapses it.</summary>
+    public bool WindowsPanelExpanded { get; set; } = true;
+
     /// <summary>Find a spell stays open until the user collapses it.</summary>
     public bool SpellSearchExpanded { get; set; } = true;
 
@@ -167,13 +173,15 @@ public sealed class AppSettingsStore
 
     private readonly string _path;
 
+    /// <summary>Where the editor keeps its own files.</summary>
+    public static string DataFolder { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "EqlLoadouts");
+
     public AppSettingsStore()
     {
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "EqlLoadouts");
-        Directory.CreateDirectory(folder);
-        _path = Path.Combine(folder, "settings.json");
+        Directory.CreateDirectory(DataFolder);
+        _path = Path.Combine(DataFolder, "settings.json");
         Current = Load();
         Current.ClassLabels ??= [];
         Current.GroupVisibility ??= [];

@@ -224,6 +224,7 @@ public sealed class SpellCatalog
     private readonly Dictionary<int, string> _spellLines;
     private readonly Dictionary<int, SpellSpoken> _spoken;
     private readonly bool[] _classHasSpells;
+    private Dictionary<string, SpellInfo>? _byName;
 
     private SpellCatalog(
         Dictionary<int, SpellInfo> spells,
@@ -531,6 +532,15 @@ public sealed class SpellCatalog
     public static bool IsEmptyGem(string? value)
     {
         return string.IsNullOrWhiteSpace(value) || value.Trim() is "-1" or "0";
+    }
+
+    /// <summary>Finds a spell by its exact name. When several rows share the name, the lowest id wins.</summary>
+    public bool TryGetByName(string name, out SpellInfo spell)
+    {
+        _byName ??= _spells.Values
+            .GroupBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.MinBy(entry => entry.Id)!, StringComparer.OrdinalIgnoreCase);
+        return _byName.TryGetValue(name.Trim(), out spell!);
     }
 
     public bool TryGetName(string? value, out string name)

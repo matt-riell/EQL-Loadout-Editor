@@ -13,13 +13,17 @@ public sealed class InventoryExport
 
     private readonly Dictionary<string, BagContents> _bags;
 
-    private InventoryExport(Dictionary<string, BagContents> bags, DateTime writtenAt)
+    private InventoryExport(Dictionary<string, BagContents> bags, GearExport gear, DateTime writtenAt)
     {
         _bags = bags;
+        Gear = gear;
         WrittenAt = writtenAt;
     }
 
     public DateTime WrittenAt { get; }
+
+    /// <summary>Worn gear, sockets and exaltations.</summary>
+    public GearExport Gear { get; }
 
     public IReadOnlyCollection<BagContents> Bags => _bags.Values;
 
@@ -88,9 +92,10 @@ public sealed class InventoryExport
 
     public static InventoryExport Parse(IEnumerable<string> lines, DateTime writtenAt)
     {
+        var rows = lines as IReadOnlyCollection<string> ?? lines.ToList();
         var containers = new Dictionary<string, (string Name, int Slots)>(StringComparer.Ordinal);
         var used = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
-        foreach (var line in lines)
+        foreach (var line in rows)
         {
             var columns = line.Split('\t');
             if (columns.Length < 5)
@@ -141,7 +146,7 @@ public sealed class InventoryExport
                 return new BagContents(pair.Key, pair.Value.Name, pair.Value.Slots, slots.Count) { UsedSlots = slots };
             },
             StringComparer.Ordinal);
-        return new InventoryExport(bags, writtenAt);
+        return new InventoryExport(bags, GearExport.Parse(rows), writtenAt);
     }
 
     public BagContents? Find(string section) => _bags.GetValueOrDefault(section);

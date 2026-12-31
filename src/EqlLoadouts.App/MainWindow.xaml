@@ -99,6 +99,37 @@
         <Style x:Key="SectionListItem" TargetType="ListBoxItem" BasedOn="{StaticResource ModernListItem}">
             <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}"/>
         </Style>
+        <!-- A left panel's title. The whole title collapses or expands the panel. -->
+        <Style x:Key="PanelHeaderToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bg" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="3,2">
+                            <DockPanel>
+                                <TextBlock x:Name="Chevron" DockPanel.Dock="Left" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="10" FontWeight="Normal"
+                                           Width="14" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource MutedBrush}"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <DataTemplate x:Key="ItemRowTemplate">
             <DockPanel>
                 <DockPanel.Style>
@@ -805,59 +836,95 @@
                                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6"
                                 Visibility="{Binding HasEditorRows, Converter={StaticResource BoolToVisible}}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="Character" FontWeight="SemiBold" Margin="4,0,0,6"/>
-                                <ListBox x:Name="EditorList" AutomationProperties.Name="Character"
-                                         ItemsSource="{Binding EditorRowsView}"
-                                         SelectionChanged="EditorList_SelectionChanged"
-                                         PreviewKeyDown="EditorList_PreviewKeyDown"
-                                         ItemContainerStyle="{StaticResource SectionListItem}"
-                                         ItemTemplate="{StaticResource ItemRowTemplate}"
-                                         Background="Transparent" BorderThickness="0" Padding="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                         KeyboardNavigation.DirectionalNavigation="Contained">
-                                    <ListBox.Template>
-                                        <ControlTemplate TargetType="ListBox">
-                                            <ItemsPresenter/>
-                                        </ControlTemplate>
-                                    </ListBox.Template>
-                                    <ListBox.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel/>
-                                        </ItemsPanelTemplate>
-                                    </ListBox.ItemsPanel>
-                                </ListBox>
+                                <ToggleButton DockPanel.Dock="Top" Style="{StaticResource PanelHeaderToggle}" Content="Character" Margin="0,0,2,2"
+                                              AutomationProperties.Name="Character panel" ToolTip="Show or hide the Character list"
+                                              IsChecked="{Binding CharacterPanelExpanded}"/>
+                                <DockPanel Margin="0,2,0,0" Visibility="{Binding CharacterPanelExpanded, Converter={StaticResource BoolToVisible}}">
+                                    <ListBox x:Name="EditorList" AutomationProperties.Name="Character" DockPanel.Dock="Top"
+                                             ItemsSource="{Binding EditorRowsView}"
+                                             SelectionChanged="EditorList_SelectionChanged"
+                                             PreviewKeyDown="EditorList_PreviewKeyDown"
+                                             ItemContainerStyle="{StaticResource SectionListItem}"
+                                             ItemTemplate="{StaticResource ItemRowTemplate}"
+                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                             KeyboardNavigation.DirectionalNavigation="Contained">
+                                        <ListBox.Template>
+                                            <ControlTemplate TargetType="ListBox">
+                                                <ItemsPresenter/>
+                                            </ControlTemplate>
+                                        </ListBox.Template>
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                    </ListBox>
+                                    <!-- Not a section of a loadout file, so it isn't in EditorList. -->
+                                    <ListBox x:Name="ExaltationsList" AutomationProperties.Name="Exaltations"
+                                             SelectionChanged="ExaltationsList_SelectionChanged"
+                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                             Visibility="{Binding ShowExaltationsTab, Converter={StaticResource BoolToVisible}}">
+                                        <ListBox.Template>
+                                            <ControlTemplate TargetType="ListBox">
+                                                <ItemsPresenter/>
+                                            </ControlTemplate>
+                                        </ListBox.Template>
+                                        <ListBoxItem Style="{StaticResource ModernListItem}" AutomationProperties.Name="Exaltations">
+                                            <DockPanel Margin="10,0,0,0">
+                                                <TextBlock DockPanel.Dock="Right" Text="Character" Margin="8,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Exaltations" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </ListBoxItem>
+                                    </ListBox>
+                                </DockPanel>
                             </DockPanel>
                         </Border>
                         <Border Margin="0,0,4,0" Padding="6,8,2,4"
                                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <!-- The panel fills the space left, so it has to shrink to its title. -->
+                                        <DataTrigger Binding="{Binding WindowsPanelExpanded}" Value="False">
+                                            <Setter Property="VerticalAlignment" Value="Top"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <DockPanel>
-                                <DockPanel DockPanel.Dock="Top" Margin="0,0,2,6">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,2,2">
                                     <ToggleButton DockPanel.Dock="Right" Style="{StaticResource IconToggle}" Content="&#xE721;"
                                                   Width="22" Height="22" FontSize="12" VerticalAlignment="Center"
                                                   AutomationProperties.Name="Find windows" ToolTip="Find windows"
+                                                  Visibility="{Binding WindowsPanelExpanded, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding ShowSectionFilter}" Checked="SectionFilter_Checked"/>
-                                    <TextBlock Text="Windows" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                    <ToggleButton Style="{StaticResource PanelHeaderToggle}" Content="Windows" Margin="0,0,2,0"
+                                                  AutomationProperties.Name="Windows panel" ToolTip="Show or hide the Windows list"
+                                                  IsChecked="{Binding WindowsPanelExpanded}" Click="WindowsPanel_Click"/>
                                 </DockPanel>
-                                <Grid DockPanel.Dock="Top" Margin="0,0,4,8"
-                                      Visibility="{Binding ShowSectionFilter, Converter={StaticResource BoolToVisible}}">
-                                    <TextBox x:Name="SectionFilterBox" AutomationProperties.Name="Find windows"
-                                             Text="{Binding SectionFilter, UpdateSourceTrigger=PropertyChanged}" Padding="30,4,8,4"/>
-                                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False"/>
-                                    <TextBlock Text="Find" Margin="31,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False"
-                                               Visibility="{Binding SectionFilter, Converter={StaticResource EmptyToVisible}}"/>
-                                </Grid>
-                                <ListBox x:Name="SectionList" AutomationProperties.Name="Windows" ItemsSource="{Binding SectionRowsView}"
-                                         SelectionMode="Extended"
-                                         SelectionChanged="SectionList_SelectionChanged"
-                                         PreviewMouseLeftButtonDown="SectionList_PreviewMouseLeftButtonDown"
-                                         PreviewMouseRightButtonDown="SectionList_PreviewMouseRightButtonDown"
-                                         PreviewKeyDown="SectionList_PreviewKeyDown"
-                                         ItemContainerStyle="{StaticResource SectionListItem}"
-                                         Background="Transparent" BorderThickness="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ItemTemplateSelector="{StaticResource SectionRowTemplates}"/>
+                                <DockPanel Margin="0,2,0,0" Visibility="{Binding WindowsPanelExpanded, Converter={StaticResource BoolToVisible}}">
+                                    <Grid DockPanel.Dock="Top" Margin="0,0,4,8"
+                                          Visibility="{Binding ShowSectionFilter, Converter={StaticResource BoolToVisible}}">
+                                        <TextBox x:Name="SectionFilterBox" AutomationProperties.Name="Find windows"
+                                                 Text="{Binding SectionFilter, UpdateSourceTrigger=PropertyChanged}" Padding="30,4,8,4"/>
+                                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False"/>
+                                        <TextBlock Text="Find" Margin="31,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False"
+                                                   Visibility="{Binding SectionFilter, Converter={StaticResource EmptyToVisible}}"/>
+                                    </Grid>
+                                    <ListBox x:Name="SectionList" AutomationProperties.Name="Windows" ItemsSource="{Binding SectionRowsView}"
+                                             SelectionMode="Extended"
+                                             SelectionChanged="SectionList_SelectionChanged"
+                                             PreviewMouseLeftButtonDown="SectionList_PreviewMouseLeftButtonDown"
+                                             PreviewMouseRightButtonDown="SectionList_PreviewMouseRightButtonDown"
+                                             PreviewKeyDown="SectionList_PreviewKeyDown"
+                                             ItemContainerStyle="{StaticResource SectionListItem}"
+                                             Background="Transparent" BorderThickness="0"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ItemTemplateSelector="{StaticResource SectionRowTemplates}"/>
+                                </DockPanel>
                             </DockPanel>
                         </Border>
                     </DockPanel>
@@ -866,7 +933,7 @@
                 <DockPanel Grid.Column="1" Margin="12,8,12,8">
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding EditorNote}" ToolTip="{Binding EditorNote}" Margin="2,6,0,0" FontSize="12"
                                Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                               Visibility="{Binding EditorNote, Converter={StaticResource StringToVisible}}"/>
+                               Visibility="{Binding ShownEditorNote, Converter={StaticResource StringToVisible}}"/>
                     <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6" CornerRadius="4"
                             BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
                             Visibility="{Binding GameUpdatePending, Converter={StaticResource BoolToVisible}}">
@@ -1615,6 +1682,191 @@
                                     </ScrollViewer>
                                 </DockPanel>
                             </Grid>
+                        </TabItem>
+                        <TabItem x:Name="ExaltationsTab" Header="Exaltations" Visibility="{Binding ShowExaltationsTab, Converter={StaticResource BoolToVisible}}">
+                            <DockPanel Margin="0,8,0,0">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <ItemsControl DockPanel.Dock="Left" Style="{StaticResource SegmentedGroup}" Margin="0,0,16,0">
+                                        <Grid>
+                                            <ToggleButton Style="{StaticResource SegmentedToggle}" BorderThickness="0" Content="Worn gear"
+                                                      IsChecked="{Binding ShowWornGear, Mode=TwoWay}"/>
+                                        </Grid>
+                                        <Grid>
+                                            <ToggleButton Style="{StaticResource SegmentedToggle}" Content="Library"
+                                                      IsChecked="{Binding ShowExaltationLibrary, Mode=TwoWay}"/>
+                                        </Grid>
+                                    </ItemsControl>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0"
+                                                Visibility="{Binding HasGearOwners, Converter={StaticResource BoolToVisible}}"
+                                                ToolTip="The export doesn't say which loadout it was made on. The editor works it out from the newest loadout files and the worn gear's classes. Change it here if it is wrong.">
+                                        <TextBlock Text="Current export made on" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}"/>
+                                        <ComboBox MinWidth="170" VerticalAlignment="Center" DisplayMemberPath="Text" AutomationProperties.Name="Current export made on"
+                                                  ItemsSource="{Binding GearOwners}" SelectedItem="{Binding SelectedGearOwner}"/>
+                                    </StackPanel>
+                                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                               Text="Read-only. Socket exaltations in the game, then type /outputfile inventory to update this tab."
+                                               ToolTip="Read-only. Socket exaltations in the game, then type /outputfile inventory to update this tab."/>
+                                </DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Margin="2,8,0,0" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap">
+                                    <Run Text="Item data adapted from"/>
+                                    <Hyperlink Click="ItemDataPage_Click" Foreground="{DynamicResource AccentBrush}">EverQuest Legends Wiki contributors</Hyperlink><Run Text=","/>
+                                    <Hyperlink Click="ItemDataLicense_Click" Foreground="{DynamicResource AccentBrush}">CC BY-NC-SA 4.0</Hyperlink><Run Text="."/>
+                                </TextBlock>
+                                <Border DockPanel.Dock="Right" Width="350" Margin="12,0,0,0" Padding="10,8" CornerRadius="6"
+                                        Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Suggested swaps"/>
+                                        <TextBlock DockPanel.Dock="Top" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,8"
+                                                   Text="Always uses the highest rank you have that fits, then ranks by the spells in this loadout's in-use sets. Select one to highlight its gear."/>
+                                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" Text="{Binding SwapNote}"
+                                                       Visibility="{Binding SwapNote, Converter={StaticResource StringToVisible}}"/>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                       Text="&quot;May be available&quot; means the item is on your key ring and the export doesn't list its exaltation, so it is probably still inside."/>
+                                        </StackPanel>
+                                        <ListBox ItemsSource="{Binding ExaltationSwaps}" SelectedItem="{Binding SelectedSwap}" AutomationProperties.Name="Suggested swaps"
+                                                 BorderThickness="0" Background="Transparent" Padding="0"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
+                                                 ItemContainerStyle="{StaticResource SpellPickItem}">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type models:SwapRow}">
+                                                    <Border Margin="0,3" Style="{StaticResource SpellPickCard}" Padding="10,8">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Item}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Move}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                            <TextBlock Text="{Binding Why}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                            <TextBlock Text="{Binding Where}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                       Visibility="{Binding Where, Converter={StaticResource StringToVisible}}"/>
+                                                            <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                       Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
+                                </Border>
+                                <Grid>
+                                    <DockPanel Visibility="{Binding ShowWornGear, Converter={StaticResource BoolToVisible}}">
+                                        <TextBlock DockPanel.Dock="Top" Text="{Binding GearWarning}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                                   Visibility="{Binding GearWarning, Converter={StaticResource StringToVisible}}"/>
+                                        <TextBlock DockPanel.Dock="Top" Text="{Binding GearNote}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="2,0,0,6"
+                                                   Visibility="{Binding GearNote, Converter={StaticResource StringToVisible}}"/>
+                                        <DataGrid ItemsSource="{Binding WornGear}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                                  CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" AutomationProperties.Name="Worn gear"
+                                                  VirtualizingPanel.ScrollUnit="Pixel">
+                                            <DataGrid.Resources>
+                                                <DataTemplate DataType="{x:Type models:SocketCell}">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsFilled}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <TextBlock Text="{Binding Effect}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                   Visibility="{Binding Effect, Converter={StaticResource StringToVisible}}"/>
+                                                        <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                                                                   Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGrid.Resources>
+                                            <DataGrid.RowStyle>
+                                                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource SelectionBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </DataGrid.RowStyle>
+                                            <DataGrid.Columns>
+                                                <DataGridTemplateColumn Header="Item" Width="1.2*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding Slot}" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="Focus" Width="1.2*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate><ContentPresenter Content="{Binding Focus}"/></DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="Click" Width="*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate><ContentPresenter Content="{Binding Click}"/></DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="Worn" Width="*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate><ContentPresenter Content="{Binding Worn}"/></DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="Proc" Width="*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate><ContentPresenter Content="{Binding Proc}"/></DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </DockPanel>
+                                    <DockPanel Visibility="{Binding ShowExaltationLibrary, Converter={StaticResource BoolToVisible}}">
+                                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+                                            <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                                            <TextBox Width="200" Margin="0,0,16,6" VerticalAlignment="Center" AutomationProperties.Name="Find an exaltation"
+                                                     ToolTip="Search by name, effect or location."
+                                                     Text="{Binding ExaltationSearch, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                                            <ComboBox Width="110" Margin="0,0,16,6" VerticalAlignment="Center" AutomationProperties.Name="Exaltation type"
+                                                      ItemsSource="{Binding ExaltationTypes}" SelectedItem="{Binding ExaltationType}"/>
+                                            <CheckBox Content="Fits this loadout" Margin="0,0,16,6" VerticalAlignment="Center" IsChecked="{Binding ExaltationFitsOnly}"
+                                                      ToolTip="Checks the classes and slots of this loadout's worn gear. If its gear isn't saved yet, only the loadout's classes are checked."/>
+                                            <CheckBox Content="Include &quot;may be available&quot;" Margin="0,0,16,6" VerticalAlignment="Center" IsChecked="{Binding IncludeMayBeAvailable}"/>
+                                            <TextBlock Text="{Binding ExaltationCount}" VerticalAlignment="Center" Margin="0,0,0,6" Foreground="{DynamicResource MutedBrush}"/>
+                                        </WrapPanel>
+                                        <TextBlock DockPanel.Dock="Top" Text="No exaltations match. Clear a filter to see more." Foreground="{DynamicResource MutedBrush}" Margin="2,4,0,8"
+                                                   Visibility="{Binding NoExaltationsShown, Converter={StaticResource BoolToVisible}}"/>
+                                        <DataGrid ItemsSource="{Binding ExaltationView}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                                  CanUserReorderColumns="False" SelectionMode="Single" AutomationProperties.Name="Exaltations" VirtualizingPanel.ScrollUnit="Pixel">
+                                            <DataGrid.Resources>
+                                                <Style x:Key="WrappedCell" TargetType="TextBlock">
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                                </Style>
+                                            </DataGrid.Resources>
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Exaltation" Binding="{Binding Name}" Width="1.3*" FontWeight="SemiBold" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="80" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTextColumn Header="Effect" Binding="{Binding Effect}" Width="1.2*" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTextColumn Header="Slot" Binding="{Binding Slot}" Width="0.8*" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTextColumn Header="Classes" Binding="{Binding Classes}" Width="*" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTemplateColumn Header="Where" Width="1.3*" SortMemberPath="Where">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Where}" TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding AvailabilityNote}" FontSize="12" Foreground="{DynamicResource WarningBrush}"
+                                                                           Visibility="{Binding AvailabilityNote, Converter={StaticResource StringToVisible}}"/>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </DockPanel>
+                                </Grid>
+                            </DockPanel>
                         </TabItem>
                         <TabItem x:Name="StructuredTab" Header="Hotbar" Visibility="{Binding ShowHotbar, Converter={StaticResource BoolToVisible}}">
                             <Grid>

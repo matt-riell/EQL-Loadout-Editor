@@ -1,5 +1,9 @@
 # EQL Loadout Editor
 
+Arrange the windows on the game's screen, then save that layout to another loadout, to every loadout on a server, or across every server.
+
+![The layout tab with inventory bags arranged on the game screen.](docs/images/layout.png)
+
 ## Download and run
 
 The same steps are on the website: [genx-tech.com/eql-loadout](https://genx-tech.com/eql-loadout).
@@ -64,10 +68,27 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Click the layout, then use the arrow keys to move the selected windows 1 pixel. Shift and an arrow key moves them one grid step, or 10 pixels when snapping is off.
 - A warning in the toolbar above the layout, next to the screen size, counts shown windows that are partly off the screen and windows that cover each other. Hover over it for the list, and click it to select those windows.
 - Find windows by name in the section list, and show or hide a single window or a whole group.
+- Click **Character** or **Windows** on the left to collapse or expand that panel. The editor remembers which panels are collapsed.
 - Ctrl+A selects the shown windows in the current section. When every section is selected, it selects every shown window.
 - Hotbar windows are listed under Hotbars and are placed on the layout with the other windows.
 - Inventory bags, with Bank first, are arranged on that layout. Bag contents come from the game's `/outputfile inventory` export, `{character}_{server}-Inventory.txt`. The editor can remind you to refresh that export when it starts.
 - Chat filters are shown for the selected chat window. When chat windows are saved, the editor asks whether to copy those filters to the character's other loadouts. Window positions are saved either way.
+
+Move a bag and it snaps into place. Guides mark the top, bottom, and middle, and the left, right, and center.
+
+![A bag being dragged into alignment with the bags around it, with magenta guides on the edges and center.](docs/images/layout-snap.png)
+
+The used and empty bag slots come from the inventory export.
+
+![Bank bags on the layout, with used and empty slots from the inventory export.](docs/images/bank.png)
+
+Select a chat window and its filters are listed underneath. A save can carry those filters to the character's other loadouts.
+
+![Combat and Crits selected, with their chat filter names listed under the layout.](docs/images/chat-filters.png)
+
+The hot button bars show the items assigned to each button.
+
+![Hot button bars on the layout, with the items assigned to each button.](docs/images/hotbars.png)
 
 ### Classes
 
@@ -82,6 +103,14 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Edit macros when a single destination is selected. Drag a source macro onto a destination button, or into Changes to copy it onto the same button.
 - Click an empty destination slot to create a macro, and right-click a destination macro to clear it. Macro names can be given a color.
 - Changes lists copied, new, modified, and deleted destination macros. Revert one change, or use Clear All.
+
+When a macro is copied by drag and drop, it shows an arrow from the source button to the destination.
+
+![PostBuff copied onto an empty destination button, with an arrow from the source button.](docs/images/macros.png)
+
+The arrow stays on the copied macro while the pointer moves across the boards.
+
+![Macro boards with the copied-macro arrow, and the pointer moving across the buttons.](docs/images/macro-drag.png)
 
 ### Spell loadouts
 
@@ -103,6 +132,28 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - **Upgrade all** puts every Upgrade in the selected set on its gem at once. A spell the set already has is skipped. One Undo reverts them all.
 - **Duplicate set** copies the selected set to the next free set number in the same loadout, under a name you choose.
 - **Copy to destination** copies the selected set into the destination loadout at its next free set number. It needs a single destination loadout other than the source. Save to write it.
+
+Drag a spell into a spell set slot. When a spell is selected it shows all the details of that spell.
+
+![Spell Loadouts with spell sets, search, and the details of a selected spell.](docs/images/spells.png)
+
+Drag and drop spells.
+
+![A spell being dragged from search onto a spell set slot.](docs/images/spell-drag.png)
+
+View spell details when selecting a spell.
+
+![Spell details shown for the spell under the pointer.](docs/images/spell-details.png)
+
+### Exaltations
+
+- The Exaltations tab shows the loadout's worn gear with the exaltation in each Focus, Click, Worn, and Proc socket, and its effect. It is read-only: socket exaltations in the game.
+- Gear and exaltations come from the game's `/outputfile inventory` export. The game keeps only one export, so the editor saves the worn gear for each loadout. Export once on each loadout.
+- The export doesn't say which loadout it was made on. The editor works it out from the newest loadout files and the classes that can wear the gear. Correct it with **Current export made on**.
+- **Library** lists every exaltation the character has, with its effect, slots, classes, and location. Search it, filter it by type, or show only what fits the loadout. Every loadout shares the same exaltations, so the Library works on a loadout whose worn gear isn't saved yet. It then checks only the loadout's classes.
+- **May be available** marks an exaltation the export doesn't list whose item is on the key ring, so it is probably still in that item.
+- **Suggested swaps** covers focuses. It always uses the highest rank that fits, then ranks the swaps by the spells in the loadout's in-use spell sets. An exaltation and an item must share a slot and one of the loadout's classes. Clicks, worn effects, and procs are shown but not ranked.
+- Item data is bundled with the editor and adapted from [EverQuest Legends Wiki](https://eqlwiki.com). See [ITEM_DATA_LICENSE.md](ITEM_DATA_LICENSE.md). The editor never contacts the wiki.
 
 ### Application
 
@@ -209,6 +260,8 @@ Git can change line endings on checkout. If only the license hashes differ, comp
 Copyright (c) 2026 Generation X Technologies, Inc.
 
 EQL Loadout Editor is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). The same terms are published at <https://polyformproject.org/licenses/noncommercial/1.0.0>. You may use, change, and share the software for noncommercial purposes. You may not sell it or use it to make a profit. Commercial use is licensed separately, and commercial rights stay with Generation X Technologies, Inc.
+
+The bundled item data, `src/EqlLoadouts.Core/Data/items.tsv`, has its own license. See [ITEM_DATA_LICENSE.md](ITEM_DATA_LICENSE.md).
 
 Bug fixes and enhancements belong in a pull request. To accept a pull request, the company needs a license to the change, and the person who wrote it keeps the copyright. You license your contribution to the company under the [Contributor Agreement](CONTRIBUTOR_AGREEMENT.md). The company may include it in a commercial version and must also keep it under the project license in effect when you submit it.
 
