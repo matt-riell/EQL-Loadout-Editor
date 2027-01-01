@@ -1,6 +1,6 @@
 # Signing EQL Loadout Editor
 
-These scripts build the existing single-file Windows executable from one Git commit, sign it with Azure Artifact Signing, and keep the evidence for that signature separate from the program. They call `publish-win-x64.ps1` unchanged. That script is what makes the unsigned exe reproducible: .NET SDK 10.0.402, `EqlSingleFilePublish=true`, and the deterministic settings already in the project.
+These scripts build the existing single-file Windows executable from one Git commit, sign it with Azure Artifact Signing, and keep the evidence for that signature separate from the program. They call `publish-win-x64.ps1` unchanged, with the item data refresh turned off so the exe comes from the commit alone. That script is what makes the unsigned exe reproducible: .NET SDK 10.0.402, `EqlSingleFilePublish=true`, and the deterministic settings already in the project.
 
 Authenticode signing changes the exe. Compare a rebuild with the unsigned SHA-256. The signed SHA-256 will differ every time the file is signed, because the timestamp and signature metadata are not reproducible.
 

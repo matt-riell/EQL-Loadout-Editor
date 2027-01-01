@@ -6,4 +6,13 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="EqlLoadouts.Core.Tests" />
+  </ItemGroup>
+
+  <!-- Adapted from EQL Wiki under CC BY-NC-SA 4.0. See ITEM_DATA_LICENSE.md. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\items.tsv" LogicalName="EqlLoadouts.Core.Data.items.tsv" />
+  </ItemGroup>
+
 </Project>

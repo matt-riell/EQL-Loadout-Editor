@@ -43,6 +43,12 @@ public sealed record ClassSuggestion(string Classes, int Level, string Tip);
 
 public sealed record SpellIconSetOption(int Number, string Text);
 
+public sealed record WindowLockOption(WindowLockMode Mode, string Text)
+{
+    /// <summary>A screen reader reads this for the choice.</summary>
+    public override string ToString() => Text;
+}
+
 public sealed record SpellIconScaleOption(double Scale, string Text);
 
 public sealed class LoadoutChoice : ObservableObject
@@ -1570,6 +1576,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncSuggestionLevel();
         QueueGemUpgrades();
         SyncCharacterLevelText();
+        RefreshExaltations();
     }
 
     public string ViewedTitle
@@ -1751,6 +1758,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set => SetStackSpacingText(value, _store.Current.VerticalStackSpacing, _store.SetVerticalStackSpacing);
     }
 
+    // Sort: the default first, then its opposite, then the choice that changes nothing. The maintainer gave this order.
+    public IReadOnlyList<WindowLockOption> WindowLockOptions { get; } =
+    [
+        new(WindowLockMode.Locked, "Locked"),
+        new(WindowLockMode.Unlocked, "Unlocked"),
+        new(WindowLockMode.AsIs, "As Is"),
+    ];
+
+    /// <summary>What a save does to the game's lock on the windows that were changed.</summary>
+    public WindowLockOption SelectedWindowLock
+    {
+        get => WindowLockOptions.First(option => option.Mode == _store.WindowLock);
+        set
+        {
+            if (value is not null && value.Mode != _store.WindowLock)
+            {
+                _store.SetWindowLock(value.Mode);
+            }
+
+            Raise(nameof(SelectedWindowLock));
+        }
+    }
+
     /// <summary>How much better, in percent, a spell must be before Spell Upgrade offers it.</summary>
     public int UpgradeMinimumGainPercent => _store.UpgradeMinimumGainPercent;
 
@@ -1803,8 +1833,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string EditorNote
     {
         get => _editorNote;
-        private set => SetProperty(ref _editorNote, value);
+        private set
+        {
+            SetProperty(ref _editorNote, value);
+            Raise(nameof(ShownEditorNote));
+        }
     }
+
+    /// <summary>The note is about the selected section, so it is left out while the Exaltations tab is showing.</summary>
+    public string ShownEditorNote => _exaltationsOpen ? string.Empty : _editorNote;
 
     public string StructuredTabTitle
     {
@@ -1824,7 +1861,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         : "Copy section to destination";
 
     /// <summary>The all-destinations copy button is gone. Highlighted windows are saved instead.</summary>
-    public bool ShowCopySection => !IsAll;
+    public bool ShowCopySection => !IsAll && !_exaltationsOpen;
 
     public bool CanSave => HasUnsavedChanges || HighlightedWindowNames().Count > 0;
 
@@ -1844,13 +1881,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public int UnsavedFileCount => _unsavedFileCount;
 
-    public bool CanUndo => _undo.Count > 1;
+    public bool CanUndo => _exaltationsOpen ? _plan?.UndoLabel is not null : _undo.Count > 1;
 
-    public bool CanRedo => _redo.Count > 0;
+    public bool CanRedo => _exaltationsOpen ? _plan?.RedoLabel is not null : _redo.Count > 0;
 
-    public string UndoTip => CanUndo ? $"Undo {_undo[^1].Label} (Ctrl+Z)" : "Nothing to undo";
+    public string UndoTip => CanUndo ? $"Undo {(_exaltationsOpen ? _plan!.UndoLabel : _undo[^1].Label)} (Ctrl+Z)" : "Nothing to undo";
 
-    public string RedoTip => CanRedo ? $"Redo {_redo[^1].Label} (Ctrl+Y)" : "Nothing to redo";
+    public string RedoTip => CanRedo ? $"Redo {(_exaltationsOpen ? _plan!.RedoLabel : _redo[^1].Label)} (Ctrl+Y)" : "Nothing to redo";
 
     public string XRef
     {
@@ -2732,10 +2769,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public int SpellIconPixels => (int)Math.Round((_selectedSpellIconScale?.Scale ?? DefaultSpellIconScale) * SpellIconLayout.Size);
 
+    public bool CharacterPanelExpanded
+    {
+        get => _store.Current.CharacterPanelExpanded;
+        set => SetPanelExpanded(value, () => _store.Current.CharacterPanelExpanded, expanded => _store.Current.CharacterPanelExpanded = expanded, nameof(CharacterPanelExpanded));
+    }
+
+    public bool WindowsPanelExpanded
+    {
+        get => _store.Current.WindowsPanelExpanded;
+        set => SetPanelExpanded(value, () => _store.Current.WindowsPanelExpanded, expanded => _store.Current.WindowsPanelExpanded = expanded, nameof(WindowsPanelExpanded));
+    }
+
     public bool SpellSearchExpanded
     {
         get => _store.Current.SpellSearchExpanded;
-        set => SetSpellPanel(value, () => _store.Current.SpellSearchExpanded, expanded => _store.Current.SpellSearchExpanded = expanded, nameof(SpellSearchExpanded), nameof(SpellSearchPanelWidth), nameof(SpellSearchChevron), nameof(SpellSearchExpandLabel));
+        set => SetPanelExpanded(value, () => _store.Current.SpellSearchExpanded, expanded => _store.Current.SpellSearchExpanded = expanded, nameof(SpellSearchExpanded), nameof(SpellSearchPanelWidth), nameof(SpellSearchChevron), nameof(SpellSearchExpandLabel));
     }
 
     public double SpellSearchPanelWidth => SpellSearchExpanded ? SpellSidePanelWidth : SpellSidePanelCollapsedWidth;
@@ -2747,7 +2796,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool SpellDetailsExpanded
     {
         get => _store.Current.SpellDetailsExpanded;
-        set => SetSpellPanel(value, () => _store.Current.SpellDetailsExpanded, expanded => _store.Current.SpellDetailsExpanded = expanded, nameof(SpellDetailsExpanded), nameof(SpellDetailsPanelWidth), nameof(SpellDetailsChevron), nameof(SpellDetailsExpandLabel));
+        set => SetPanelExpanded(value, () => _store.Current.SpellDetailsExpanded, expanded => _store.Current.SpellDetailsExpanded = expanded, nameof(SpellDetailsExpanded), nameof(SpellDetailsPanelWidth), nameof(SpellDetailsChevron), nameof(SpellDetailsExpandLabel));
     }
 
     public double SpellDetailsPanelWidth => SpellDetailsExpanded ? SpellSidePanelWidth : SpellSidePanelCollapsedWidth;
@@ -2759,7 +2808,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool SpellUpgradeExpanded
     {
         get => _store.Current.SpellUpgradeExpanded;
-        set => SetSpellPanel(value, () => _store.Current.SpellUpgradeExpanded, expanded => _store.Current.SpellUpgradeExpanded = expanded, nameof(SpellUpgradeExpanded), nameof(SpellUpgradePanelWidth), nameof(SpellUpgradeChevron), nameof(SpellUpgradeExpandLabel));
+        set => SetPanelExpanded(value, () => _store.Current.SpellUpgradeExpanded, expanded => _store.Current.SpellUpgradeExpanded = expanded, nameof(SpellUpgradeExpanded), nameof(SpellUpgradePanelWidth), nameof(SpellUpgradeChevron), nameof(SpellUpgradeExpandLabel));
     }
 
     public double SpellUpgradePanelWidth => SpellUpgradeExpanded ? SpellSidePanelWidth : SpellSidePanelCollapsedWidth;
@@ -2768,7 +2817,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public string SpellUpgradeExpandLabel => SpellUpgradeExpanded ? "Collapse Spell Upgrade" : "Show Spell Upgrade";
 
-    private void SetSpellPanel(bool value, Func<bool> current, Action<bool> assign, params string[] names)
+    private void SetPanelExpanded(bool value, Func<bool> current, Action<bool> assign, params string[] names)
     {
         if (value == current())
         {
@@ -4063,6 +4112,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     continue;
                 }
 
+                if (kind == LoadoutFileKind.Ui && change.Edited is not null)
+                {
+                    WindowLock.Apply(change.Edited, _store.WindowLock);
+                }
+
                 writes.Add(SectionWrite.Replace(change));
             }
 
@@ -4436,6 +4490,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Undo()
     {
+        if (_exaltationsOpen)
+        {
+            UndoPlan();
+            return;
+        }
+
         if (_undo.Count < 2)
         {
             return;
@@ -4450,6 +4510,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Redo()
     {
+        if (_exaltationsOpen)
+        {
+            RedoPlan();
+            return;
+        }
+
         if (_redo.Count == 0)
         {
             return;
@@ -5793,6 +5859,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : InventoryExport.NewestOwner(GameDirectory, NamesFor(viewed.Id), viewed.Id.Server);
         _inventory = viewed is null || _inventoryOwner is null ? null : InventoryExport.TryLoad(GameDirectory, _inventoryOwner, viewed.Id.Server);
         ReloadSpellbook(viewed);
+        KeepWornGear();
         foreach (var item in _sections)
         {
             item.Detail = item.Kind == LoadoutFileKind.Ui ? BagDetail(item.Name) : string.Empty;
@@ -5982,6 +6049,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         ShowRaw = false;
+        Raise(nameof(CharacterPanelExpanded));
+        Raise(nameof(WindowsPanelExpanded));
         Raise(nameof(ShowInventoryReminder));
         Raise(nameof(CheckForUpdates));
         ShowNewerRelease(null);
@@ -5996,6 +6065,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(VerticalStackSpacingText));
         Raise(nameof(UpgradeMinimumGainPercent));
         Raise(nameof(UpgradeMinimumGainText));
+        Raise(nameof(SelectedWindowLock));
         QueueGemUpgrades();
         SectionRowsView.Refresh();
 
@@ -8178,6 +8248,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(UnsavedFileCount));
         Raise(nameof(SaveButtonText));
         Raise(nameof(CanSave));
+        RaiseUndo();
+    }
+
+    private void RaiseUndo()
+    {
         Raise(nameof(CanUndo));
         Raise(nameof(CanRedo));
         Raise(nameof(UndoTip));

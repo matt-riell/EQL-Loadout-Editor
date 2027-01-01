@@ -1,10 +1,14 @@
 # EQL Loadout Editor
 
+Arrange the windows on the game's screen, then save that layout to another loadout, to every loadout on a server, or across every server.
+
+![The layout tab with inventory bags arranged on the game screen.](docs/images/layout.png)
+
 ## Download and run
 
 The same steps are on the website: [genx-tech.com/eql-loadout](https://genx-tech.com/eql-loadout).
 
-Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.2.0-<commit>.zip`. That zip is the program.
+Open the [latest release](https://github.com/matt-riell/EQL-Loadout-Editor/releases/latest) and download the zip named like `EqlLoadouts-<version>-<commit>.zip`, for example `EqlLoadouts-1.3.0-<commit>.zip`. That zip is the program.
 
 1. Download that zip.
 2. Extract it to a folder on your computer.
@@ -63,11 +67,29 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Arrange windows on a layout of the game's screen size. Drag to move, snap to a grid, and align, stack, match size, or center the selection on the screen. The space left between stacked windows is set in settings.
 - Click the layout, then use the arrow keys to move the selected windows 1 pixel. Shift and an arrow key moves them one grid step, or 10 pixels when snapping is off.
 - A warning in the toolbar above the layout, next to the screen size, counts shown windows that are partly off the screen and windows that cover each other. Hover over it for the list, and click it to select those windows.
+- **Lock changed windows** in settings chooses what a save does to the game's lock on each window you changed: **Locked** (the default), **Unlocked**, or **As Is**. With **As Is**, a window copied from another loadout brings that loadout's lock with it. Windows you didn't change are never touched, and the save dialog says which choice is in use.
 - Find windows by name in the section list, and show or hide a single window or a whole group.
+- Click **Character** or **Windows** on the left to collapse or expand that panel. The editor remembers which panels are collapsed.
 - Ctrl+A selects the shown windows in the current section. When every section is selected, it selects every shown window.
 - Hotbar windows are listed under Hotbars and are placed on the layout with the other windows.
 - Inventory bags, with Bank first, are arranged on that layout. Bag contents come from the game's `/outputfile inventory` export, `{character}_{server}-Inventory.txt`. The editor can remind you to refresh that export when it starts.
 - Chat filters are shown for the selected chat window. When chat windows are saved, the editor asks whether to copy those filters to the character's other loadouts. Window positions are saved either way.
+
+Move a bag and it snaps into place. Guides mark the top, bottom, and middle, and the left, right, and center.
+
+![A bag being dragged into alignment with the bags around it, with magenta guides on the edges and center.](docs/images/layout-snap.png)
+
+The used and empty bag slots come from the inventory export.
+
+![Bank bags on the layout, with used and empty slots from the inventory export.](docs/images/bank.png)
+
+Select a chat window and its filters are listed underneath. A save can carry those filters to the character's other loadouts.
+
+![Combat and Crits selected, with their chat filter names listed under the layout.](docs/images/chat-filters.png)
+
+The hot button bars show the items assigned to each button.
+
+![Hot button bars on the layout, with the items assigned to each button.](docs/images/hotbars.png)
 
 ### Classes
 
@@ -82,6 +104,14 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Edit macros when a single destination is selected. Drag a source macro onto a destination button, or into Changes to copy it onto the same button.
 - Click an empty destination slot to create a macro, and right-click a destination macro to clear it. Macro names can be given a color.
 - Changes lists copied, new, modified, and deleted destination macros. Revert one change, or use Clear All.
+
+When a macro is copied by drag and drop, it shows an arrow from the source button to the destination.
+
+![PostBuff copied onto an empty destination button, with an arrow from the source button.](docs/images/macros.png)
+
+The arrow stays on the copied macro while the pointer moves across the boards.
+
+![Macro boards with the copied-macro arrow, and the pointer moving across the buttons.](docs/images/macro-drag.png)
 
 ### Spell loadouts
 
@@ -104,6 +134,31 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - **Duplicate set** copies the selected set to the next free set number in the same loadout, under a name you choose.
 - **Copy to destination** copies the selected set into the destination loadout at its next free set number. It needs a single destination loadout other than the source. Save to write it.
 
+Drag a spell into a spell set slot. When a spell is selected it shows all the details of that spell.
+
+![Spell Loadouts with spell sets, search, and the details of a selected spell.](docs/images/spells.png)
+
+Drag and drop spells.
+
+![A spell being dragged from search onto a spell set slot.](docs/images/spell-drag.png)
+
+View spell details when selecting a spell.
+
+![Spell details shown for the spell under the pointer.](docs/images/spell-details.png)
+
+### Exaltations
+
+- The Exaltations tab shows the loadout's worn gear with the exaltation in each Focus, Click, Worn, and Proc socket, and its effect. Plan changes here, then make them in the game. The editor never changes your gear.
+- Gear and exaltations come from the game's `/outputfile inventory` export. The game keeps only one export, so the editor saves the worn gear for each loadout. Export once on each loadout.
+- The export doesn't say which loadout it was made on. The editor works it out from the newest loadout files and the classes that can wear the gear. Correct it with **Current export made on**.
+- **Library** lists every exaltation the character has, with its effect, what the effect does, slots, classes, and location. Search it, filter it by type or slot, or show only what fits the loadout. Every loadout shares the same exaltations, so the Library works on a loadout whose worn gear isn't saved yet. It then checks only the loadout's classes.
+- **May be available** marks an exaltation the export doesn't list whose item is on the key ring, so it is probably still in that item.
+- **Pick a socket** in the grid to see only what works in it. A choice must fit the item, be usable by one of the loadout's classes, and, for a focus, help the loadout's spells without repeating one in use. When an effect has ranks, only the highest that fits is listed. Filled sockets and choices say what the exaltation does, and each choice shows which slots it is for. Procs aren't offered for shields, because they do nothing there.
+- **Plan** by picking choices. The grid shows each planned change, moves an exaltation when you have only one copy, and rechecks the item's class limits. Undo and redo act on the plan while the tab is open, apart from your loadout edits. Each loadout's plan is saved.
+- **Use suggested focuses** plans the best focus for each item. It uses the highest rank that fits, then ranks by the spells in the loadout's in-use spell sets.
+- **Changes** lists what to remove and what to put in for each item, and where each exaltation comes from. Tick off steps as you do them, or copy the list. Steps you have made in the game disappear after the next export.
+- Item data is bundled with the editor and adapted from [EverQuest Legends Wiki](https://eqlwiki.com). See [ITEM_DATA_LICENSE.md](ITEM_DATA_LICENSE.md). The editor never contacts the wiki.
+
 ### Application
 
 - Choose a spell icon set and size. The default set matches the game's Default textures.
@@ -116,7 +171,7 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 ## Installing
 The program and the .NET runtime are in one file, `EqlLoadouts.exe`. Download the release zip, extract it to the location you want, and run `EqlLoadouts.exe`. Keep `LICENSE` in the same folder, because the splash screen opens it. The `evidence` folder holds the signing records for that release and is not needed to run the editor.
 
-Current version is 1.2.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
+Current version is 1.3.0. Signing and verifying a release are described in [signing/README.md](signing/README.md).
 
 ## Requirements to Build
 
@@ -150,13 +205,21 @@ From this folder, in PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 ```
 
-`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.2.0, so the folder is `artifacts\1.2.0`. It contains:
+`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then refreshes the item data, runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.3.0, so the folder is `artifacts\1.3.0`. It contains:
 
 - `EqlLoadouts.exe`, the program and the .NET runtime in one file
 - `LICENSE`, which the splash screen opens
 - `CONTRIBUTOR_AGREEMENT.md`
 - `hash.txt`, with the SHA-256 of the exe and of each license file
 - `Verify.ps1`, which checks each file against `expected_hash.txt`
+
+### Item data
+
+Each publish first refreshes `src\EqlLoadouts.Core\Data\items.tsv` from EverQuest Legends Wiki. This needs a personal API key. Create one at [Special:ApiKeys](https://eqlwiki.com/Special:ApiKeys). The script asks for it each time it contacts the wiki, at most once an hour. The key is used for that run only and is never saved.
+
+The wiki updates its data once a day, so most publishes find nothing new. New data changes the exe and its hash. Commit `items.tsv` and `expected_hash.txt` together. If the refresh fails, the publish stops. Pass `-SkipItemRefresh` to publish with the data already in this folder. Building in Visual Studio doesn't refresh the data.
+
+### Hashes
 
 If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. When a new publish should become the hash that later builds are checked against, run the script with `-UpdateExpectedHash`. It compares as usual, then rewrites `expected_hash.txt` with the new hashes. Without that switch the file is never changed. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
 
@@ -178,10 +241,10 @@ SHA256 LICENSE <hex>
 SHA256 CONTRIBUTOR_AGREEMENT.md <hex>
 ```
 
-The hex is uppercase. From the repository root, check the published 1.2.0 files:
+The hex is uppercase. From the repository root, check the published 1.3.0 files:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.2.0\Verify.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\1.3.0\Verify.ps1
 ```
 
 `Verify.ps1` hashes the exe and the two license files in its own folder. It compares each hash with `expected_hash.txt`. The script looks for that file beside itself first, then in parent folders. A match prints one line per file:
@@ -196,7 +259,7 @@ To show the exe was built from the source, check out the commit for that version
 
 ```powershell
 dotnet --version
-powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1 -Output .\artifacts\verify
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1 -Output .\artifacts\verify -SkipItemRefresh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\verify\Verify.ps1
 ```
 
@@ -209,6 +272,8 @@ Git can change line endings on checkout. If only the license hashes differ, comp
 Copyright (c) 2026 Generation X Technologies, Inc.
 
 EQL Loadout Editor is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). The same terms are published at <https://polyformproject.org/licenses/noncommercial/1.0.0>. You may use, change, and share the software for noncommercial purposes. You may not sell it or use it to make a profit. Commercial use is licensed separately, and commercial rights stay with Generation X Technologies, Inc.
+
+The bundled item data, `src/EqlLoadouts.Core/Data/items.tsv`, has its own license. See [ITEM_DATA_LICENSE.md](ITEM_DATA_LICENSE.md).
 
 Bug fixes and enhancements belong in a pull request. To accept a pull request, the company needs a license to the change, and the person who wrote it keeps the copyright. You license your contribution to the company under the [Contributor Agreement](CONTRIBUTOR_AGREEMENT.md). The company may include it in a commercial version and must also keep it under the project license in effect when you submit it.
 

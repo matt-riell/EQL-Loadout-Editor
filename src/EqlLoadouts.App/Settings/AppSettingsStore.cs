@@ -76,6 +76,9 @@ public sealed class AppSettings
     /// <summary>Pixels left between windows when stacking up or down. 0 places the edges together.</summary>
     public int VerticalStackSpacing { get; set; }
 
+    /// <summary>A WindowLockMode name: what a save does to the lock of changed windows. Kept as text so an unknown value falls back to Locked.</summary>
+    public string? WindowLock { get; set; }
+
     /// <summary>How much better, in percent, a spell must be before it is offered as a gem upgrade. 0 through 100. Null is 5.</summary>
     public int? UpgradeMinimumGainPercent { get; set; }
 
@@ -84,6 +87,12 @@ public sealed class AppSettings
 
     /// <summary>0.5 through 4 in steps of 0.5. Null is x1.5.</summary>
     public double? SpellIconScale { get; set; }
+
+    /// <summary>The Character panel on the left stays open until the user collapses it.</summary>
+    public bool CharacterPanelExpanded { get; set; } = true;
+
+    /// <summary>The Windows panel on the left stays open until the user collapses it.</summary>
+    public bool WindowsPanelExpanded { get; set; } = true;
 
     /// <summary>Find a spell stays open until the user collapses it.</summary>
     public bool SpellSearchExpanded { get; set; } = true;
@@ -167,13 +176,15 @@ public sealed class AppSettingsStore
 
     private readonly string _path;
 
+    /// <summary>Where the editor keeps its own files.</summary>
+    public static string DataFolder { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "EqlLoadouts");
+
     public AppSettingsStore()
     {
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "EqlLoadouts");
-        Directory.CreateDirectory(folder);
-        _path = Path.Combine(folder, "settings.json");
+        Directory.CreateDirectory(DataFolder);
+        _path = Path.Combine(DataFolder, "settings.json");
         Current = Load();
         Current.ClassLabels ??= [];
         Current.GroupVisibility ??= [];
@@ -494,6 +505,16 @@ public sealed class AppSettingsStore
     public void SetVerticalStackSpacing(int pixels)
     {
         Current.VerticalStackSpacing = pixels;
+        Save();
+    }
+
+    /// <summary>What a save does to the lock of changed windows. Missing or unknown is Locked.</summary>
+    public WindowLockMode WindowLock
+        => Enum.TryParse<WindowLockMode>(Current.WindowLock, out var mode) && Enum.IsDefined(mode) ? mode : WindowLockMode.Locked;
+
+    public void SetWindowLock(WindowLockMode mode)
+    {
+        Current.WindowLock = mode.ToString();
         Save();
     }
 

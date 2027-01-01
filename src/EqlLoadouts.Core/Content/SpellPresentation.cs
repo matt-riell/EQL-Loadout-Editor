@@ -79,6 +79,121 @@ public static partial class SpellPresentation
         return effects;
     }
 
+    /// <summary>
+    /// What an item's effect does, in a sentence or two: the game's own description, or its effect amounts when that is missing.
+    /// An effect that is always on has no duration, and an item uses no reagents, so those parts are left out.
+    /// </summary>
+    public static string Brief(SpellInfo spell, SpellCatalog catalog, int casterLevel = 0, bool alwaysOn = false)
+    {
+        var level = casterLevel > 0 ? casterLevel : SpellCatalog.MaxCharacterLevel;
+        var ticks = alwaysOn ? -1 : Ticks(level, spell.DurationFormula, spell.Duration);
+        var text = Reagents().Replace(catalog.Description(spell.Id), string.Empty);
+        text = ticks > 0 ? text.Replace("%z", PlainTime(ticks * 6), StringComparison.OrdinalIgnoreCase) : ForDuration().Replace(text, string.Empty);
+        if (spell.Casting.MaxTargets <= 0)
+        {
+            text = TargetCount().Replace(text, string.Empty);
+        }
+
+        text = FactionToken().Replace(text, "one group");
+        text = BriefToken().Replace(text, match => BriefAmount(spell, match.Groups[1].Value[0], match.Groups[2].Value, level) ?? match.Value);
+        text = Describe(spell, text, level);
+        text = NoLevelLimit().Replace(text, string.Empty);
+        text = OneSecond().Replace(text, match => match.Groups[1].Value == "1" ? "1 second" : match.Groups[1].Value + " seconds");
+        text = SameRange().Replace(text, match => match.Groups[2].Value is "0" || match.Groups[1].Value == match.Groups[2].Value ? match.Groups[1].Value : match.Value);
+        text = Whitespace().Replace(text, " ").Trim();
+        if (text.Length > 0 && !Unfilled().IsMatch(text))
+        {
+            return text;
+        }
+
+        var effects = Slots(spell.Casting.Effects).Select(slot => ReadEffect(slot, spell, catalog, level, 0)?.Text.TrimEnd('.'))
+            .Where(line => !string.IsNullOrEmpty(line)).Distinct().ToList();
+        if (effects.Count > 0)
+        {
+            return string.Join(". ", effects) + ".";
+        }
+
+        var kinds = Slots(spell.Casting.Effects).Select(slot => slot.Spa).ToHashSet();
+        const string illusion = "Illusion: ";
+        return kinds.Contains(SummonMount) ? "Summons a mount to ride."
+            : kinds.Contains(Illusion) && spell.Name.StartsWith(illusion, StringComparison.Ordinal) ? $"Changes your appearance to {spell.Name[illusion.Length..]}."
+            : string.Empty;
+    }
+
+    private const int AttackSpeed = 11;
+    private const int Stun = 21;
+    private const int Illusion = 58;
+    private const int SpinStun = 64;
+    private const int SummonMount = 113;
+    private const int LifeTaken = 457;
+
+    /// <summary>
+    /// A number whose stored value isn't the one to read out: stuns are in milliseconds, life taken is in tenths of a percent,
+    /// and attack speed is counted from 100. $ is the slot's second value, which Describe doesn't fill in. Null leaves the token to Describe.
+    /// </summary>
+    private static string? BriefAmount(SpellInfo spell, char token, string number, int level)
+    {
+        if (Slots(spell.Casting.Effects).Find(entry => entry.Slot.ToString(CultureInfo.InvariantCulture) == number) is not { } slot)
+        {
+            return null;
+        }
+
+        if (token == '$')
+        {
+            var second = spell.Casting.Effects.Split('$').Select(part => part.Split('|')).FirstOrDefault(fields => fields.Length > 3 && fields[0] == number)?[3];
+            return int.TryParse(second, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value) && value != 0
+                ? Math.Abs(value).ToString(CultureInfo.InvariantCulture) : null;
+        }
+
+        return slot.Spa switch
+        {
+            Stun or SpinStun => (Math.Abs(slot.Base) / 1000.0).ToString("0.#", CultureInfo.InvariantCulture),
+            LifeTaken => (Math.Abs(slot.Base) / 10.0).ToString("0.#", CultureInfo.InvariantCulture),
+            AttackSpeed => Math.Abs(EffectValue(slot, level) - 100).ToString(CultureInfo.InvariantCulture),
+            _ => null,
+        };
+    }
+
+    [GeneratedRegex(@"([#$])(\d+)")]
+    private static partial Regex BriefToken();
+
+    [GeneratedRegex(@"\{\d+\}#\d+")]
+    private static partial Regex FactionToken();
+
+    [GeneratedRegex(@"up to %T |after damaging %T creatures or (?=after )")]
+    private static partial Regex TargetCount();
+
+    [GeneratedRegex(@" (?:targets )?up to level 0\b")]
+    private static partial Regex NoLevelLimit();
+
+    [GeneratedRegex(@"\b(\d+(?:\.\d+)?) seconds?\b")]
+    private static partial Regex OneSecond();
+
+    private static string PlainTime(int seconds) => seconds switch
+    {
+        < 60 => string.Create(CultureInfo.CurrentCulture, $"{seconds} sec"),
+        < 3600 when seconds % 60 == 0 => string.Create(CultureInfo.CurrentCulture, $"{seconds / 60} min"),
+        < 3600 => string.Create(CultureInfo.CurrentCulture, $"{seconds / 60} min {seconds % 60} sec"),
+        _ when seconds % 3600 < 60 => string.Create(CultureInfo.CurrentCulture, $"{seconds / 3600} hr"),
+        _ => string.Create(CultureInfo.CurrentCulture, $"{seconds / 3600} hr {seconds % 3600 / 60} min"),
+    };
+
+    [GeneratedRegex(@"\s*Consumes [^.]*\b(?:to cast|when cast)\.", RegexOptions.IgnoreCase)]
+    private static partial Regex Reagents();
+
+    [GeneratedRegex(@"\s+for (?:up to )?%z", RegexOptions.IgnoreCase)]
+    private static partial Regex ForDuration();
+
+    [GeneratedRegex(@"between (\d+) and (\d+)")]
+    private static partial Regex SameRange();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
+    // A token the game fills in from something the spell file doesn't give.
+    [GeneratedRegex(@"[#@$%][A-Za-z0-9]|\{")]
+    private static partial Regex Unfilled();
+
     public static string Describe(SpellInfo spell, string? description, int casterLevel = 0)
     {
         if (string.IsNullOrWhiteSpace(description))
