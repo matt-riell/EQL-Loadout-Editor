@@ -1041,6 +1041,8 @@ $ErrorActionPreference = 'Continue'
 if (-not [string]::IsNullOrWhiteSpace($DotNetDirectory)) {
     $env:Path = $DotNetDirectory.TrimEnd('\') + ';' + $env:Path
 }
+# A signed release is built from the commit alone. Commits from before the item refresh ignore this.
+$env:EQL_SKIP_ITEM_REFRESH = '1'
 & $PublishScript -Output $Output *>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $LogPath
 $code = $LASTEXITCODE
 if ($null -eq $code) { $code = 0 }

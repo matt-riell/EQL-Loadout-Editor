@@ -13,6 +13,7 @@ using System.Windows.Shapes;
 using EqlLoadouts.App.Controls;
 using EqlLoadouts.App.Models;
 using EqlLoadouts.App.Settings;
+using EqlLoadouts.Core.Content;
 using EqlLoadouts.Core.Layout;
 using EqlLoadouts.Core.Loadouts;
 
@@ -1682,6 +1683,72 @@ public partial class MainWindow : Window
         RawValueColumn.SortDirection = byValue ? direction : null;
     }
 
+    /// <summary>Each socket column's sort path is its socket kind. The Item column has none.</summary>
+    private void SelectSocketOf(DataGridCellInfo cell)
+    {
+        if (cell.Item is WornGearRow row)
+        {
+            _viewModel.SelectSocket(row, Enum.TryParse<SocketKind>(cell.Column?.SortMemberPath, out var kind) ? kind : null);
+        }
+    }
+
+    private void WornGear_SelectedCellsChanged(object sender, SelectedCellsChangedEventArgs e)
+    {
+        // Refilling the grid takes the selection away. The view model keeps the socket.
+        if (e.AddedCells.Count > 0)
+        {
+            SelectSocketOf(e.AddedCells[0]);
+        }
+    }
+
+    /// <summary>Clicking the selected cell again brings its choices back from the change list.</summary>
+    private void WornGear_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_viewModel.ShowPlanChanges && WornGearGrid.SelectedCells.Count > 0 && WornGearGrid.IsKeyboardFocusWithin)
+        {
+            SelectSocketOf(WornGearGrid.SelectedCells[0]);
+        }
+    }
+
+    /// <summary>Enter goes from the grid to the selected socket's choices.</summary>
+    private void WornGear_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            PlanPane.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            e.Handled = true;
+        }
+    }
+
+    private void PlanOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: PlanOptionRow option })
+        {
+            _viewModel.PickExaltation(option);
+        }
+    }
+
+    private void PlanEmpty_Click(object sender, RoutedEventArgs e) => _viewModel.EmptySocket();
+
+    private void PlanPutBack_Click(object sender, RoutedEventArgs e) => _viewModel.PutSocketBack();
+
+    private void PlanReset_Click(object sender, RoutedEventArgs e) => _viewModel.ResetPlan();
+
+    private void PlanSuggested_Click(object sender, RoutedEventArgs e) => _viewModel.UseSuggestedFocuses();
+
+    private void PlanCopy_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(_viewModel.PlanText);
+            _viewModel.ReportPlanCopied(copied: true);
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            _viewModel.ReportPlanCopied(copied: false);
+        }
+    }
+
     private void Undo_Click(object sender, RoutedEventArgs e)
     {
         CommitFocusedField();
@@ -2470,7 +2537,7 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var dialog = new SaveChangesWindow(prompt) { Owner = this };
+        var dialog = new SaveChangesWindow(prompt, _viewModel.SelectedWindowLock.Mode) { Owner = this };
         if (dialog.ShowDialog() != true)
         {
             return false;

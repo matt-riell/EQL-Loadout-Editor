@@ -10,7 +10,7 @@ using EqlLoadouts.Core.Loadouts;
 
 namespace EqlLoadouts.App;
 
-/// <summary>The Exaltations tab: worn gear with its sockets, every exaltation the character has, and suggested swaps. It never writes game files.</summary>
+/// <summary>The Exaltations tab: worn gear with its sockets and every exaltation the character has. MainViewModel.ExaltationPlan.cs has the planning. It never writes game files.</summary>
 public partial class MainViewModel
 {
     private const string AnyExaltationType = "All";
@@ -27,13 +27,13 @@ public partial class MainViewModel
     private bool _showExaltationLibrary;
     private string _exaltationSearch = string.Empty;
     private string _exaltationType = AnyExaltationType;
+    private string _exaltationSlot = AnyExaltationType;
+    private int _effectLevel;
     private bool _exaltationFitsOnly = true;
     private bool _includeMayBeAvailable = true;
-    private SwapRow? _selectedSwap;
     private GearOwnerChoice? _gearOwner;
     private string _gearNote = string.Empty;
     private string _gearWarning = string.Empty;
-    private string _swapNote = string.Empty;
 
     public bool ShowExaltationsTab => ViewedLoadout is not null;
 
@@ -41,12 +41,18 @@ public partial class MainViewModel
 
     public ObservableCollection<ExaltationRow> Exaltations { get; } = [];
 
-    public ObservableCollection<SwapRow> ExaltationSwaps { get; } = [];
-
     /// <summary>The loadouts the current export can belong to.</summary>
     public ObservableCollection<GearOwnerChoice> GearOwners { get; } = [];
 
-    public IReadOnlyList<string> ExaltationTypes { get; } = [AnyExaltationType, .. Enum.GetNames<SocketKind>(), UnknownExaltationType];
+    // Sort: "All" first, because it clears the filter. The rest are A to Z.
+    public IReadOnlyList<string> ExaltationTypes { get; } = [AnyExaltationType, .. Enum.GetNames<SocketKind>().Append(UnknownExaltationType).Order(StringComparer.CurrentCultureIgnoreCase)];
+
+    // Sort: "All" first, because it clears the filter. The rest are A to Z.
+    public IReadOnlyList<string> ExaltationSlots { get; } =
+    [
+        AnyExaltationType, "Ammo", "Arms", "Back", "Chest", "Ear", "Face", "Feet", "Finger", "Hands", "Head", "Legs", "Neck", "Primary",
+        "Range", "Secondary", "Shoulders", "Waist", "Wrist",
+    ];
 
     public ICollectionView ExaltationView
     {
@@ -71,6 +77,7 @@ public partial class MainViewModel
             _exaltationsOpen = value;
             Raise(nameof(ShownEditorNote));
             Raise(nameof(ShowCopySection));
+            RaiseUndo();
             RefreshExaltations();
         }
     }
@@ -107,6 +114,12 @@ public partial class MainViewModel
         set => FilterExaltations(SetProperty(ref _exaltationType, value ?? AnyExaltationType));
     }
 
+    public string ExaltationSlot
+    {
+        get => _exaltationSlot;
+        set => FilterExaltations(SetProperty(ref _exaltationSlot, value ?? AnyExaltationType));
+    }
+
     public bool ExaltationFitsOnly
     {
         get => _exaltationFitsOnly;
@@ -123,28 +136,6 @@ public partial class MainViewModel
 
     public bool NoExaltationsShown => !Exaltations.Any(ShowsExaltation);
 
-    public SwapRow? SelectedSwap
-    {
-        get => _selectedSwap;
-        set
-        {
-            if (!SetProperty(ref _selectedSwap, value))
-            {
-                return;
-            }
-
-            foreach (var row in WornGear)
-            {
-                row.IsHighlighted = ReferenceEquals(row, value?.Gear);
-            }
-
-            if (value is not null)
-            {
-                ShowExaltationView(library: false);
-            }
-        }
-    }
-
     /// <summary>When the shown gear was exported.</summary>
     public string GearNote
     {
@@ -157,13 +148,6 @@ public partial class MainViewModel
     {
         get => _gearWarning;
         private set => SetProperty(ref _gearWarning, value);
-    }
-
-    /// <summary>Why there are no suggestions, or what was left out of them.</summary>
-    public string SwapNote
-    {
-        get => _swapNote;
-        private set => SetProperty(ref _swapNote, value);
     }
 
     public bool HasGearOwners => GearOwners.Count > 0;
@@ -236,52 +220,14 @@ public partial class MainViewModel
         FillGearOwners(viewed);
         var owned = SharedExaltations(viewed);
 
+        _effectLevel = CasterLevel();
         var spells = LoadoutSpells();
         var advice = ExaltationAdvisor.Suggest(worn, owned, _loadoutClasses, spells, CasterLevel(), items, Spells());
 
-        SelectedSwap = null;
-        WornGear.Clear();
-        for (var index = 0; index < worn.Count; index++)
-        {
-            var item = worn[index];
-            WornGear.Add(new WornGearRow(item.Name, item.Slot, Cell(SocketKind.Focus), Cell(SocketKind.Click), Cell(SocketKind.Worn), Cell(SocketKind.Proc)));
-
-            SocketCell Cell(SocketKind kind)
-            {
-                if (!item.HasSocket(kind))
-                {
-                    return SocketCell.NoSocket;
-                }
-
-                var name = item.Exaltation(kind);
-                if (name.Length == 0)
-                {
-                    return SocketCell.Empty;
-                }
-
-                var effects = items.Find(name)?.Effects.Where(effect => effect.Kind == kind).Select(effect => effect.Name).ToList() ?? [];
-                var notes = advice.Notes.Where(note => note.WornIndex == index && note.Socket == kind).Select(note => note.Text);
-                return new SocketCell(name, effects.Count == 0 ? "Effect unknown" : string.Join(", ", effects), string.Join("\n", notes), true);
-            }
-        }
-
-        ExaltationSwaps.Clear();
-        foreach (var swap in advice.Swaps)
-        {
-            var move = swap.Action switch
-            {
-                SwapAction.Add => $"Focus: add {swap.To}",
-                SwapAction.Replace => $"Focus: {swap.From} → {swap.To}",
-                SwapAction.Remove => $"Focus: remove {swap.From}",
-                _ => $"Socket {ExaltationAdvisor.OwnSocket}: put its own exaltation back",
-            };
-            ExaltationSwaps.Add(new SwapRow(
-                WornGear[swap.WornIndex],
-                move,
-                swap.Focus.Length > 0 && swap.Action != SwapAction.Remove ? $"{swap.Focus}. {swap.Why}" : swap.Why,
-                swap.Where,
-                string.Join(" ", new[] { swap.MayBeAvailable ? "May be available." : string.Empty, swap.Note }.Where(text => text.Length > 0))));
-        }
+        OpenPlan(viewed, snapshot, new ExaltationPlanner(
+            worn, owned, _loadoutClasses, spells, CasterLevel(), items, Spells(), advice.Swaps, gearIsCurrent: viewed is not null && _gearOwner?.Id == viewed.Id));
+        FillWornGear(worn);
+        PlanNote = PlanNoteFor(worn, advice, spells.Count);
 
         FillExaltationLibrary(worn, owned, items);
         GearNote = snapshot is null ? string.Empty : string.Create(CultureInfo.CurrentCulture, $"Gear exported {snapshot.WrittenAt:g}");
@@ -290,17 +236,6 @@ public partial class MainViewModel
             : _inventory is null
                 ? $"No inventory export was found. Type {InventoryExport.Command} in the game while you wear this loadout's gear."
                 : $"Only this loadout's worn gear is missing. Your exaltations are shared by every loadout and are listed in Library. To see the gear here, switch to this loadout in the game and type {InventoryExport.Command}. If the current export was made on this loadout, choose it above.";
-        SwapNote = worn.Count == 0
-            ? "Suggestions need this loadout's worn gear."
-            : _loadoutClasses.Count == 0
-                ? "Set this loadout's classes with the Class picker to get suggestions."
-                : spells.Count == 0
-                    ? "Suggestions are ranked by the spells in this loadout's in-use spell sets, and none were found."
-                    : string.Join(" ", new[]
-                    {
-                        advice.Swaps.Count == 0 ? "Nothing better to socket was found." : string.Empty,
-                        advice.HealingLeftOut ? "Healing focuses are left out, because A Failed Phylactery reduces healing that isn't a lifetap to 0." : string.Empty,
-                    }.Where(text => text.Length > 0));
     }
 
     /// <summary>
@@ -350,11 +285,12 @@ public partial class MainViewModel
                 continue;
             }
 
-            var where = group.GroupBy(entry => entry.Where).Select(place => place.Count() > 1 ? $"{place.Key} ×{place.Count()}" : place.Key);
+            var where = group.GroupBy(entry => entry.Where).OrderBy(place => place.Key, StringComparer.CurrentCultureIgnoreCase).Select(place => place.Count() > 1 ? $"{place.Key} ×{place.Count()}" : place.Key);
             Exaltations.Add(new ExaltationRow(
                 group.Key,
                 item is { Effects.Count: > 0 } ? string.Join(", ", item.Effects.Select(effect => effect.Kind.ToString()).Distinct()) : UnknownExaltationType,
                 item is { Effects.Count: > 0 } ? string.Join(", ", item.Effects.Select(effect => effect.Name)) : "Effect unknown",
+                item?.About(Spells(), _effectLevel) ?? string.Empty,
                 item?.SlotText ?? UnknownExaltationType,
                 item?.ClassText ?? UnknownExaltationType,
                 string.Join("\n", where),
@@ -399,11 +335,13 @@ public partial class MainViewModel
     {
         var text = _exaltationSearch.Trim();
         return (_exaltationType == AnyExaltationType || row.Type.Contains(_exaltationType, StringComparison.Ordinal))
+            && (_exaltationSlot == AnyExaltationType || row.Slots.Contains(_exaltationSlot))
             && (!_exaltationFitsOnly || row.Fits)
             && (_includeMayBeAvailable || !row.MayBeAvailable)
             && (text.Length == 0
                 || row.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)
                 || row.Effect.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+                || row.About.Contains(text, StringComparison.CurrentCultureIgnoreCase)
                 || row.Where.Contains(text, StringComparison.CurrentCultureIgnoreCase));
     }
 }

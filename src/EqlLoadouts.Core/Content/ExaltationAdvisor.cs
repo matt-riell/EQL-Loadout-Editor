@@ -26,7 +26,7 @@ public sealed record ExaltationAdvice(IReadOnlyList<ExaltationSwap> Swaps, IRead
 
 /// <summary>
 /// Suggests which focus exaltations to socket. The highest rank that fits is always used, and the loadout's spells decide
-/// which focuses are worth a socket. Clicks, worn effects and procs are left to the player.
+/// which focuses are worth a socket. Clicks, worn effects and procs can't be compared, so <see cref="ExaltationPlanner"/> only lists what fits.
 /// </summary>
 public static class ExaltationAdvisor
 {
@@ -55,7 +55,7 @@ public static class ExaltationAdvisor
             return ExaltationAdvice.None;
         }
 
-        var noHealing = worn.Any(item => items.Find(item.Name)?.Effects.Any(effect => effect.Kind == SocketKind.Worn && effect.Name == NoHealingEffect) == true);
+        var noHealing = BlocksHealing(worn, items);
         var focuses = new Dictionary<string, FocusEffect?>(StringComparer.OrdinalIgnoreCase);
         var candidates = new List<Candidate>();
         // This loadout's gear comes first, so its own item is named when another loadout wears a copy too.
@@ -80,7 +80,7 @@ public static class ExaltationAdvisor
 
         // What each item can still take, given the exaltations in its other sockets.
         var hosts = worn.Select(item => item.HasSocket(SocketKind.Focus) ? items.Find(item.Name) : null).ToList();
-        var hostClasses = worn.Select((item, index) => hosts[index] is { } host ? OpenClasses(item, host) : 0).ToList();
+        var hostClasses = worn.Select((item, index) => hosts[index] is { } host ? OpenClasses(item, host, SocketKind.Focus, mine, items) : 0).ToList();
         var current = worn.Select(item => item.Exaltation(SocketKind.Focus)).ToList();
         var currentFocus = current.Select(name => name.Length > 0 && items.Find(name) is { } item ? FocusOf(item) : null).ToList();
 
@@ -130,6 +130,7 @@ public static class ExaltationAdvisor
             }
         }
 
+        // Sort: most useful to the loadout's spells first, because the list is a ranking.
         return new ExaltationAdvice(
             swaps.OrderByDescending(swap => swap.Value).ToList(),
             Notes(),
@@ -156,34 +157,9 @@ public static class ExaltationAdvisor
 
         double Score(FocusEffect focus) => Weight(focus.Spa) * spells.Sum(spell => focus.PercentFor(spell.Spell, spell.Level, casterLevel));
 
-        int OpenClasses(WornItem item, ItemInfo host)
-        {
-            var open = host.Classes;
-            foreach (var (number, name) in item.Sockets)
-            {
-                if (number is (int)SocketKind.Click or (int)SocketKind.Worn or (int)SocketKind.Proc && name.Length > 0
-                    && items.Find(name) is { Classes: not 0 } socketed)
-                {
-                    open &= socketed.Classes;
-                }
-            }
-
-            // The game already accepts what is worn, so a mismatch means the item data is off. Judge by the item alone.
-            return (open & mine) != 0 ? open : host.Classes;
-        }
-
-        bool Fits(int host, Candidate candidate)
-        {
-            if (hosts[host] is not { } item || (hostClasses[host] & candidate.Item.Classes & mine) == 0)
-            {
-                return false;
-            }
-
-            var slot = SlotKey(worn[host].Slot);
-            return slot is null
-                ? item.Slots.Intersect(candidate.Item.Slots).Any()
-                : candidate.Item.Slots.Contains(slot);
-        }
+        bool Fits(int host, Candidate candidate) => hosts[host] is { } item
+            && (hostClasses[host] & candidate.Item.Classes & mine) != 0
+            && SharesSlot(worn[host], item, candidate.Item);
 
         // Best total score with one focus per item and one item per focus.
         IEnumerable<Pick> Assign(List<List<Candidate>> open, List<int> free)
@@ -241,6 +217,7 @@ public static class ExaltationAdvisor
         ExaltationSwap Describe(Pick pick)
         {
             var focus = pick.Candidate.Focus;
+            // Sort: highest rank first, because only the strongest focus of a family counts.
             var before = currentFocus.Where(entry => entry is not null && SameFamily(entry, focus.Family)).OrderByDescending(entry => entry!.Rank).FirstOrDefault();
             var affected = spells.Select(spell => focus.PercentFor(spell.Spell, spell.Level, casterLevel)).Where(percent => percent > 0).ToList();
             var why = string.Create(CultureInfo.CurrentCulture, $"{Benefit(focus.Spa, affected.Average())} on {(affected.Count == spells.Count ? $"all {spells.Count}" : $"{affected.Count}")} of this loadout's{(affected.Count == spells.Count ? string.Empty : $" {spells.Count}")} spells.");
@@ -269,14 +246,12 @@ public static class ExaltationAdvisor
             var left = kept & pick.Candidate.Item.Classes;
             if (left != kept)
             {
-                notes.Add($"The item would then be usable by {ClassNames(left)} only.");
+                notes.Add($"The item would then be usable by {ClassNames(left, classes)} only.");
             }
 
             return new ExaltationSwap(pick.Host, from.Length == 0 ? SwapAction.Add : SwapAction.Replace, from, pick.Candidate.Owned.Name, focus.Name, why,
                 pick.Candidate.Owned.Where, string.Join(" ", notes), pick.Candidate.Owned.Place == ExaltationPlace.MayBeAvailable, pick.Candidate.Score);
         }
-
-        string ClassNames(int mask) => string.Join(" and ", classes.Where(index => (mask & (1 << index)) != 0).Select(index => CharacterClasses.Names[index]));
 
         List<SocketNote> Notes()
         {
@@ -297,6 +272,7 @@ public static class ExaltationAdvisor
                     continue;
                 }
 
+                // Sort: highest rank first, to name the strongest duplicate.
                 var other = Enumerable.Range(0, worn.Count)
                     .Where(index => index != host && currentFocus[index] is { } entry && SameFamily(entry, focus.Family) && entry.Rank >= focus.Rank)
                     .OrderByDescending(index => currentFocus[index]!.Rank).Select(index => (int?)index).FirstOrDefault();
@@ -335,11 +311,40 @@ public static class ExaltationAdvisor
             return exaltation.Effects.Count > 0 && (exaltation.Classes & mine) != 0;
         }
 
-        return exaltation.Effects.Count > 0 && worn.Any(item => exaltation.Effects.Any(effect => item.HasSocket(effect.Kind))
-            && items.Find(item.Name) is { } host
+        return exaltation.Effects.Count > 0 && worn.Any(item => items.Find(item.Name) is { } host
+            && exaltation.Effects.Any(effect => item.HasSocket(effect.Kind) && (effect.Kind != SocketKind.Proc || ProcWorksIn(host)))
             && (host.Classes & exaltation.Classes & mine) != 0
-            && (SlotKey(item.Slot) is { } slot ? exaltation.Slots.Contains(slot) : host.Slots.Intersect(exaltation.Slots).Any()));
+            && SharesSlot(item, host, exaltation));
     }
+
+    /// <summary>True when worn gear reduces ordinary healing to nothing.</summary>
+    internal static bool BlocksHealing(IReadOnlyList<WornItem> worn, ItemCatalog items)
+        => worn.Any(item => items.Find(item.Name)?.Effects.Any(effect => effect.Kind == SocketKind.Worn && effect.Name == NoHealingEffect) == true);
+
+    /// <summary>A shield takes a proc, but the proc never goes off.</summary>
+    internal static bool ProcWorksIn(ItemInfo host) => !host.IsShield;
+
+    internal static bool SharesSlot(WornItem item, ItemInfo host, ItemInfo exaltation)
+        => SlotKey(item.Slot) is { } slot ? exaltation.Slots.Contains(slot) : host.Slots.Intersect(exaltation.Slots).Any();
+
+    // The classes that can still use an item, given the exaltations in its sockets other than the one to fill.
+    internal static int OpenClasses(WornItem item, ItemInfo host, SocketKind fill, int mine, ItemCatalog items)
+    {
+        var open = host.Classes;
+        foreach (var kind in Enum.GetValues<SocketKind>().Where(kind => kind != fill))
+        {
+            if (item.Exaltation(kind) is { Length: > 0 } name && items.Find(name) is { Classes: not 0 } socketed)
+            {
+                open &= socketed.Classes;
+            }
+        }
+
+        // The game already accepts what is worn, so a mismatch means the item data is off. Judge by the item alone.
+        return (open & mine) != 0 ? open : host.Classes;
+    }
+
+    internal static string ClassNames(int mask, IReadOnlyList<int> classes)
+        => string.Join(" and ", classes.Where(index => (mask & (1 << index)) != 0).Select(index => CharacterClasses.Names[index]));
 
     // The export's slot name as the item data writes it. Null when the item sits in an any-slot position.
     private static string? SlotKey(string slot) => slot switch
@@ -350,7 +355,7 @@ public static class ExaltationAdvisor
     };
 
     // How much one percent of each focus is worth against the others.
-    private static double Weight(int spa) => spa switch
+    internal static double Weight(int spa) => spa switch
     {
         FocusEffect.Damage or FocusEffect.Healing => 1,
         FocusEffect.Mana => 0.8,
@@ -361,7 +366,7 @@ public static class ExaltationAdvisor
         _ => 0,
     };
 
-    private static string Benefit(int spa, double percent)
+    internal static string Benefit(int spa, double percent)
     {
         var amount = percent.ToString(percent < 10 ? "0.#" : "0", CultureInfo.CurrentCulture) + "%";
         return spa switch
@@ -376,7 +381,9 @@ public static class ExaltationAdvisor
         };
     }
 
-    private static bool SameName(string left, string right) => left.Replace('`', '\'').Equals(right.Replace('`', '\''), StringComparison.OrdinalIgnoreCase);
+    private static bool SameName(string left, string right) => Plain(left).Equals(Plain(right), StringComparison.OrdinalIgnoreCase);
+
+    internal static string Plain(string name) => name.Replace('`', '\'');
 
     private static bool SameFamily(FocusEffect focus, string family) => focus.Family.Equals(family, StringComparison.OrdinalIgnoreCase);
 }

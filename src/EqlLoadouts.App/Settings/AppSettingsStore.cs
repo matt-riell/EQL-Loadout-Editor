@@ -76,6 +76,9 @@ public sealed class AppSettings
     /// <summary>Pixels left between windows when stacking up or down. 0 places the edges together.</summary>
     public int VerticalStackSpacing { get; set; }
 
+    /// <summary>A WindowLockMode name: what a save does to the lock of changed windows. Kept as text so an unknown value falls back to Locked.</summary>
+    public string? WindowLock { get; set; }
+
     /// <summary>How much better, in percent, a spell must be before it is offered as a gem upgrade. 0 through 100. Null is 5.</summary>
     public int? UpgradeMinimumGainPercent { get; set; }
 
@@ -502,6 +505,16 @@ public sealed class AppSettingsStore
     public void SetVerticalStackSpacing(int pixels)
     {
         Current.VerticalStackSpacing = pixels;
+        Save();
+    }
+
+    /// <summary>What a save does to the lock of changed windows. Missing or unknown is Locked.</summary>
+    public WindowLockMode WindowLock
+        => Enum.TryParse<WindowLockMode>(Current.WindowLock, out var mode) && Enum.IsDefined(mode) ? mode : WindowLockMode.Locked;
+
+    public void SetWindowLock(WindowLockMode mode)
+    {
+        Current.WindowLock = mode.ToString();
         Save();
     }
 

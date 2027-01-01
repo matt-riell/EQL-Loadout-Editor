@@ -8,11 +8,17 @@ public partial class SaveChangesWindow : Window
 {
     private readonly SavePrompt _prompt;
 
-    public SaveChangesWindow(SavePrompt prompt)
+    public SaveChangesWindow(SavePrompt prompt, WindowLockMode windowLock)
     {
         InitializeComponent();
         _prompt = prompt;
         BodyText.Text = Describe(prompt);
+        WindowsNote.Text += windowLock switch
+        {
+            WindowLockMode.Locked => " Changed windows will be locked in the game.",
+            WindowLockMode.Unlocked => " Changed windows will be unlocked in the game.",
+            _ => " Window locks are not changed.",
+        } + " Choose this with Lock changed windows in settings.";
         CharacterChoice.Content = prompt.CharacterContentChanged
             ? "Character (Macros and Spell Loadouts)"
             : "Character sections";

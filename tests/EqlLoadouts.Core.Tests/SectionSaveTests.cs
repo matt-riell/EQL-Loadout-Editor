@@ -53,6 +53,34 @@ public class SectionSaveTests
         Assert.Equal("disk", written.Find("Other")!.Get("Keep"));
     }
 
+    [Theory]
+    [InlineData(WindowLockMode.Locked, "1", "1", "1")]
+    [InlineData(WindowLockMode.Unlocked, "0", "0", "0")]
+    [InlineData(WindowLockMode.AsIs, "0", "1", null)]
+    public void WindowLock_IsSetOnlyOnChangedWindows(WindowLockMode mode, string? open, string? locked, string? added)
+    {
+        const string disk =
+            "[BagInv1]\r\nXPos=1\r\nLocked=0\r\n[BagInv2]\r\nXPos=1\r\nLocked=1\r\n[BagInv3]\r\nXPos=1\r\nLocked=0\r\n" +
+            "[BagInv4]\r\nXPos=1\r\nLocked=1\r\n[ChatManager]\r\nNumWindows=1\r\n";
+        var edited = IniDocument.Parse(
+            "[BagInv1]\r\nXPos=2\r\nLocked=0\r\n[BagInv2]\r\nXPos=2\r\nLocked=1\r\n[BagInv3]\r\nXPos=1\r\nLocked=0\r\n" +
+            "[BagInv4]\r\nXPos=1\r\nLocked=1\r\n[ChatManager]\r\nNumWindows=2\r\n[BagInv5]\r\nXPos=2\r\n");
+        var changes = SectionSave.ChangedSections(IniDocument.Parse(disk), edited);
+        foreach (var change in changes)
+        {
+            WindowLock.Apply(change.Edited!, mode);
+        }
+
+        var written = IniDocument.Parse(SectionSave.Apply(disk, changes.Select(SectionWrite.Replace).ToList()));
+        Assert.Equal(open, written.Find("BagInv1")!.Get("Locked"));
+        Assert.Equal(locked, written.Find("BagInv2")!.Get("Locked"));
+        Assert.Equal(added, written.Find("BagInv5")!.Get("Locked"));
+        // Windows that were not changed keep their lock, and a section that is not a window gets none.
+        Assert.Equal("0", written.Find("BagInv3")!.Get("Locked"));
+        Assert.Equal("1", written.Find("BagInv4")!.Get("Locked"));
+        Assert.Null(written.Find("ChatManager")!.Get("Locked"));
+    }
+
     [Fact]
     public void CharacterMerge_KeepsDiskKeysTheEditorDoesNotHave()
     {

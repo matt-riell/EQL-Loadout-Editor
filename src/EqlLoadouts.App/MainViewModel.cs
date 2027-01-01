@@ -43,6 +43,12 @@ public sealed record ClassSuggestion(string Classes, int Level, string Tip);
 
 public sealed record SpellIconSetOption(int Number, string Text);
 
+public sealed record WindowLockOption(WindowLockMode Mode, string Text)
+{
+    /// <summary>A screen reader reads this for the choice.</summary>
+    public override string ToString() => Text;
+}
+
 public sealed record SpellIconScaleOption(double Scale, string Text);
 
 public sealed class LoadoutChoice : ObservableObject
@@ -1752,6 +1758,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set => SetStackSpacingText(value, _store.Current.VerticalStackSpacing, _store.SetVerticalStackSpacing);
     }
 
+    // Sort: the default first, then its opposite, then the choice that changes nothing. The maintainer gave this order.
+    public IReadOnlyList<WindowLockOption> WindowLockOptions { get; } =
+    [
+        new(WindowLockMode.Locked, "Locked"),
+        new(WindowLockMode.Unlocked, "Unlocked"),
+        new(WindowLockMode.AsIs, "As Is"),
+    ];
+
+    /// <summary>What a save does to the game's lock on the windows that were changed.</summary>
+    public WindowLockOption SelectedWindowLock
+    {
+        get => WindowLockOptions.First(option => option.Mode == _store.WindowLock);
+        set
+        {
+            if (value is not null && value.Mode != _store.WindowLock)
+            {
+                _store.SetWindowLock(value.Mode);
+            }
+
+            Raise(nameof(SelectedWindowLock));
+        }
+    }
+
     /// <summary>How much better, in percent, a spell must be before Spell Upgrade offers it.</summary>
     public int UpgradeMinimumGainPercent => _store.UpgradeMinimumGainPercent;
 
@@ -1852,13 +1881,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public int UnsavedFileCount => _unsavedFileCount;
 
-    public bool CanUndo => _undo.Count > 1;
+    public bool CanUndo => _exaltationsOpen ? _plan?.UndoLabel is not null : _undo.Count > 1;
 
-    public bool CanRedo => _redo.Count > 0;
+    public bool CanRedo => _exaltationsOpen ? _plan?.RedoLabel is not null : _redo.Count > 0;
 
-    public string UndoTip => CanUndo ? $"Undo {_undo[^1].Label} (Ctrl+Z)" : "Nothing to undo";
+    public string UndoTip => CanUndo ? $"Undo {(_exaltationsOpen ? _plan!.UndoLabel : _undo[^1].Label)} (Ctrl+Z)" : "Nothing to undo";
 
-    public string RedoTip => CanRedo ? $"Redo {_redo[^1].Label} (Ctrl+Y)" : "Nothing to redo";
+    public string RedoTip => CanRedo ? $"Redo {(_exaltationsOpen ? _plan!.RedoLabel : _redo[^1].Label)} (Ctrl+Y)" : "Nothing to redo";
 
     public string XRef
     {
@@ -4083,6 +4112,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     continue;
                 }
 
+                if (kind == LoadoutFileKind.Ui && change.Edited is not null)
+                {
+                    WindowLock.Apply(change.Edited, _store.WindowLock);
+                }
+
                 writes.Add(SectionWrite.Replace(change));
             }
 
@@ -4456,6 +4490,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Undo()
     {
+        if (_exaltationsOpen)
+        {
+            UndoPlan();
+            return;
+        }
+
         if (_undo.Count < 2)
         {
             return;
@@ -4470,6 +4510,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Redo()
     {
+        if (_exaltationsOpen)
+        {
+            RedoPlan();
+            return;
+        }
+
         if (_redo.Count == 0)
         {
             return;
@@ -6019,6 +6065,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(VerticalStackSpacingText));
         Raise(nameof(UpgradeMinimumGainPercent));
         Raise(nameof(UpgradeMinimumGainText));
+        Raise(nameof(SelectedWindowLock));
         QueueGemUpgrades();
         SectionRowsView.Refresh();
 
@@ -8201,6 +8248,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(UnsavedFileCount));
         Raise(nameof(SaveButtonText));
         Raise(nameof(CanSave));
+        RaiseUndo();
+    }
+
+    private void RaiseUndo()
+    {
         Raise(nameof(CanUndo));
         Raise(nameof(CanRedo));
         Raise(nameof(UndoTip));

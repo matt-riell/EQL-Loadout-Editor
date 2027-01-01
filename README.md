@@ -67,6 +67,7 @@ EQL Loadout Editor edits EverQuest Legends character and UI loadout files. You e
 - Arrange windows on a layout of the game's screen size. Drag to move, snap to a grid, and align, stack, match size, or center the selection on the screen. The space left between stacked windows is set in settings.
 - Click the layout, then use the arrow keys to move the selected windows 1 pixel. Shift and an arrow key moves them one grid step, or 10 pixels when snapping is off.
 - A warning in the toolbar above the layout, next to the screen size, counts shown windows that are partly off the screen and windows that cover each other. Hover over it for the list, and click it to select those windows.
+- **Lock changed windows** in settings chooses what a save does to the game's lock on each window you changed: **Locked** (the default), **Unlocked**, or **As Is**. With **As Is**, a window copied from another loadout brings that loadout's lock with it. Windows you didn't change are never touched, and the save dialog says which choice is in use.
 - Find windows by name in the section list, and show or hide a single window or a whole group.
 - Click **Character** or **Windows** on the left to collapse or expand that panel. The editor remembers which panels are collapsed.
 - Ctrl+A selects the shown windows in the current section. When every section is selected, it selects every shown window.
@@ -147,12 +148,15 @@ View spell details when selecting a spell.
 
 ### Exaltations
 
-- The Exaltations tab shows the loadout's worn gear with the exaltation in each Focus, Click, Worn, and Proc socket, and its effect. It is read-only: socket exaltations in the game.
+- The Exaltations tab shows the loadout's worn gear with the exaltation in each Focus, Click, Worn, and Proc socket, and its effect. Plan changes here, then make them in the game. The editor never changes your gear.
 - Gear and exaltations come from the game's `/outputfile inventory` export. The game keeps only one export, so the editor saves the worn gear for each loadout. Export once on each loadout.
 - The export doesn't say which loadout it was made on. The editor works it out from the newest loadout files and the classes that can wear the gear. Correct it with **Current export made on**.
-- **Library** lists every exaltation the character has, with its effect, slots, classes, and location. Search it, filter it by type, or show only what fits the loadout. Every loadout shares the same exaltations, so the Library works on a loadout whose worn gear isn't saved yet. It then checks only the loadout's classes.
+- **Library** lists every exaltation the character has, with its effect, what the effect does, slots, classes, and location. Search it, filter it by type or slot, or show only what fits the loadout. Every loadout shares the same exaltations, so the Library works on a loadout whose worn gear isn't saved yet. It then checks only the loadout's classes.
 - **May be available** marks an exaltation the export doesn't list whose item is on the key ring, so it is probably still in that item.
-- **Suggested swaps** covers focuses. It always uses the highest rank that fits, then ranks the swaps by the spells in the loadout's in-use spell sets. An exaltation and an item must share a slot and one of the loadout's classes. Clicks, worn effects, and procs are shown but not ranked.
+- **Pick a socket** in the grid to see only what works in it. A choice must fit the item, be usable by one of the loadout's classes, and, for a focus, help the loadout's spells without repeating one in use. When an effect has ranks, only the highest that fits is listed. Filled sockets and choices say what the exaltation does, and each choice shows which slots it is for. Procs aren't offered for shields, because they do nothing there.
+- **Plan** by picking choices. The grid shows each planned change, moves an exaltation when you have only one copy, and rechecks the item's class limits. Undo and redo act on the plan while the tab is open, apart from your loadout edits. Each loadout's plan is saved.
+- **Use suggested focuses** plans the best focus for each item. It uses the highest rank that fits, then ranks by the spells in the loadout's in-use spell sets.
+- **Changes** lists what to remove and what to put in for each item, and where each exaltation comes from. Tick off steps as you do them, or copy the list. Steps you have made in the game disappear after the next export.
 - Item data is bundled with the editor and adapted from [EverQuest Legends Wiki](https://eqlwiki.com). See [ITEM_DATA_LICENSE.md](ITEM_DATA_LICENSE.md). The editor never contacts the wiki.
 
 ### Application
@@ -201,13 +205,21 @@ From this folder, in PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1
 ```
 
-`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.3.0, so the folder is `artifacts\1.3.0`. It contains:
+`global.json` pins the build to .NET SDK 10.0.402 and does not allow a newer SDK to be substituted. The script checks `dotnet --version` and stops when that SDK is not the one selected. It then refreshes the item data, runs the tests in Release and publishes a self-contained Windows x64 program. The output folder is `artifacts\<version>`, using the `Version` in `src\EqlLoadouts.App\EqlLoadouts.App.csproj`. That version is 1.3.0, so the folder is `artifacts\1.3.0`. It contains:
 
 - `EqlLoadouts.exe`, the program and the .NET runtime in one file
 - `LICENSE`, which the splash screen opens
 - `CONTRIBUTOR_AGREEMENT.md`
 - `hash.txt`, with the SHA-256 of the exe and of each license file
 - `Verify.ps1`, which checks each file against `expected_hash.txt`
+
+### Item data
+
+Each publish first refreshes `src\EqlLoadouts.Core\Data\items.tsv` from EverQuest Legends Wiki. This needs a personal API key. Create one at [Special:ApiKeys](https://eqlwiki.com/Special:ApiKeys). The script asks for it each time it contacts the wiki, at most once an hour. The key is used for that run only and is never saved.
+
+The wiki updates its data once a day, so most publishes find nothing new. New data changes the exe and its hash. Commit `items.tsv` and `expected_hash.txt` together. If the refresh fails, the publish stops. Pass `-SkipItemRefresh` to publish with the data already in this folder. Building in Visual Studio doesn't refresh the data.
+
+### Hashes
 
 If a test fails, the script stops and leaves the previous publish folder in place. The same source and the same .NET SDK produce the same exe. A different SDK produces a different exe. After the files are written, the script compares their hashes with `expected_hash.txt` in this folder and prints a warning when one does not match. The publish still finishes. When a new publish should become the hash that later builds are checked against, run the script with `-UpdateExpectedHash`. It compares as usual, then rewrites `expected_hash.txt` with the new hashes. Without that switch the file is never changed. Pass `-Output` to publish into a different folder. The output folder is removed and rewritten only after the tests pass.
 
@@ -247,7 +259,7 @@ To show the exe was built from the source, check out the commit for that version
 
 ```powershell
 dotnet --version
-powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1 -Output .\artifacts\verify
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-win-x64.ps1 -Output .\artifacts\verify -SkipItemRefresh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\artifacts\verify\Verify.ps1
 ```
 

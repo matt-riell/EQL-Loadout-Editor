@@ -587,6 +587,12 @@
                                     </UniformGrid>
                                     <TextBlock Text="Pixels between windows when you stack them. 0 places the frames together. Each value can be from 0 to 100."
                                                Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                                    <ComboBox Style="{StaticResource LabeledComboBox}" Tag="Lock changed windows" Margin="0,12,0,0" HorizontalAlignment="Left" MinWidth="160"
+                                              AutomationProperties.Name="Lock changed windows"
+                                              ItemsSource="{Binding WindowLockOptions}" DisplayMemberPath="Text"
+                                              SelectedItem="{Binding SelectedWindowLock}"/>
+                                    <TextBlock Text="What a save does to the game's lock on each window you changed. Locked keeps it from being moved or resized in the game, Unlocked lets it be, and As Is leaves its lock alone. Windows you didn't change are not affected. Defaults to Locked."
+                                               Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                     <TextBox Style="{StaticResource LabeledTextBox}" Tag="Minimum upgrade gain (%)" Margin="0,12,0,0" HorizontalAlignment="Left" MinWidth="160"
                                              AutomationProperties.Name="Minimum upgrade gain in percent"
                                              Text="{Binding UpgradeMinimumGainText, UpdateSourceTrigger=LostFocus}"/>
@@ -618,7 +624,7 @@
                                     <Separator Margin="0,12"/>
                                     <Button Content="Reset application to defaults" HorizontalAlignment="Left" Click="ResetWindowSettings_Click"
                                             ToolTip="Restore the application settings to their default values."/>
-                                    <TextBlock Text="Restores the window, theme, snap, spell icons, stack spacing, reminders, and game folder. Class labels and saved window visibility are cleared, and the save reminder is shown again."
+                                    <TextBlock Text="Restores the window, theme, snap, spell icons, stack spacing, window lock, reminders, and game folder. Class labels and saved window visibility are cleared, and the save reminder is shown again."
                                                Margin="2,8,0,0" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </ContentControl>
@@ -1704,8 +1710,8 @@
                                                   ItemsSource="{Binding GearOwners}" SelectedItem="{Binding SelectedGearOwner}"/>
                                     </StackPanel>
                                     <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                                               Text="Read-only. Socket exaltations in the game, then type /outputfile inventory to update this tab."
-                                               ToolTip="Read-only. Socket exaltations in the game, then type /outputfile inventory to update this tab."/>
+                                               Text="Plan here, then make the changes in the game. Type /outputfile inventory there to update this tab."
+                                               ToolTip="Plan here, then make the changes in the game. Type /outputfile inventory there to update this tab. The editor never changes your gear."/>
                                 </DockPanel>
                                 <TextBlock DockPanel.Dock="Bottom" Margin="2,8,0,0" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap">
                                     <Run Text="Item data adapted from"/>
@@ -1714,106 +1720,241 @@
                                 </TextBlock>
                                 <Border DockPanel.Dock="Right" Width="350" Margin="12,0,0,0" Padding="10,8" CornerRadius="6"
                                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Suggested swaps"/>
-                                        <TextBlock DockPanel.Dock="Top" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,8"
-                                                   Text="Always uses the highest rank you have that fits, then ranks by the spells in this loadout's in-use sets. Select one to highlight its gear."/>
-                                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" Text="{Binding SwapNote}"
-                                                       Visibility="{Binding SwapNote, Converter={StaticResource StringToVisible}}"/>
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
-                                                       Text="&quot;May be available&quot; means the item is on your key ring and the export doesn't list its exaltation, so it is probably still inside."/>
-                                        </StackPanel>
-                                        <ListBox ItemsSource="{Binding ExaltationSwaps}" SelectedItem="{Binding SelectedSwap}" AutomationProperties.Name="Suggested swaps"
-                                                 BorderThickness="0" Background="Transparent" Padding="0"
-                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
-                                                 ItemContainerStyle="{StaticResource SpellPickItem}">
-                                            <ListBox.ItemTemplate>
-                                                <DataTemplate DataType="{x:Type models:SwapRow}">
-                                                    <Border Margin="0,3" Style="{StaticResource SpellPickCard}" Padding="10,8">
-                                                        <StackPanel>
-                                                            <TextBlock Text="{Binding Item}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                            <TextBlock Text="{Binding Move}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                                            <TextBlock Text="{Binding Why}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                                            <TextBlock Text="{Binding Where}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                                                       Visibility="{Binding Where, Converter={StaticResource StringToVisible}}"/>
-                                                            <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                                                       Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ListBox.ItemTemplate>
-                                        </ListBox>
+                                    <DockPanel x:Name="PlanPane">
+                                        <ItemsControl DockPanel.Dock="Top" Style="{StaticResource SegmentedGroup}" HorizontalAlignment="Left" Margin="0,0,0,8" Focusable="False">
+                                            <Grid>
+                                                <ToggleButton Style="{StaticResource SegmentedToggle}" BorderThickness="0" Content="This socket"
+                                                              IsChecked="{Binding ShowPlanSocket, Mode=TwoWay}"/>
+                                            </Grid>
+                                            <Grid>
+                                                <ToggleButton Style="{StaticResource SegmentedToggle}" Content="{Binding PlanChangesTitle}"
+                                                              IsChecked="{Binding ShowPlanChanges, Mode=TwoWay}"/>
+                                            </Grid>
+                                        </ItemsControl>
+                                        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                   Text="&quot;May be available&quot; means the item is on your key ring and the export doesn't list its exaltation, so it is probably still inside."/>
+                                        <TextBlock DockPanel.Dock="Bottom" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" Text="{Binding PlanNote}"
+                                                   Visibility="{Binding PlanNote, Converter={StaticResource StringToVisible}}"/>
+                                        <Grid>
+                                            <DockPanel Visibility="{Binding ShowPlanSocket, Converter={StaticResource BoolToVisible}}">
+                                                <TextBlock DockPanel.Dock="Top" Text="{Binding SocketItem}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock DockPanel.Dock="Top" Text="{Binding SocketKindText}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                                                <Border DockPanel.Dock="Top" Margin="0,8,0,4" Padding="10,8" CornerRadius="4" Background="{DynamicResource SurfaceAlt}"
+                                                        Visibility="{Binding HasSocketSelected, Converter={StaticResource BoolToVisible}}">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Now" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                                                        <TextBlock Text="{Binding SocketNow}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding SocketNowEffect}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                   Visibility="{Binding SocketNowEffect, Converter={StaticResource StringToVisible}}"/>
+                                                        <TextBlock Text="{Binding SocketNowAbout}" FontSize="12" TextWrapping="Wrap"
+                                                                   Visibility="{Binding SocketNowAbout, Converter={StaticResource StringToVisible}}"/>
+                                                        <WrapPanel>
+                                                            <Button Content="Remove" Margin="0,8,8,0" Click="PlanEmpty_Click" Visibility="{Binding CanEmptySocket, Converter={StaticResource BoolToVisible}}"/>
+                                                            <Button Margin="0,8,0,0" Click="PlanPutBack_Click" Visibility="{Binding CanPutBack, Converter={StaticResource BoolToVisible}}">
+                                                                <TextBlock Text="{Binding PutBackText}" TextWrapping="Wrap"/>
+                                                            </Button>
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                                <DockPanel DockPanel.Dock="Top" Margin="0,4,0,4" Visibility="{Binding ShowPlanSearch, Converter={StaticResource BoolToVisible}}">
+                                                    <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBox AutomationProperties.Name="Find a choice" ToolTip="Search by name, effect or what it does." Text="{Binding PlanSearch, UpdateSourceTrigger=PropertyChanged}"/>
+                                                </DockPanel>
+                                                <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="{Binding SocketNote}"
+                                                           Visibility="{Binding SocketNote, Converter={StaticResource StringToVisible}}"/>
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                                    <ItemsControl ItemsSource="{Binding PlanOptions}" Focusable="False" AutomationProperties.Name="Choices for this socket">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type models:PlanOptionRow}">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Group}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,2"
+                                                                               Visibility="{Binding Group, Converter={StaticResource StringToVisible}}"/>
+                                                                    <Button Margin="0,3" Padding="10,8" Height="Auto" HorizontalContentAlignment="Stretch" Click="PlanOption_Click"
+                                                                            AutomationProperties.Name="{Binding}">
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="Suggested" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource CopyBrush}"
+                                                                                       Visibility="{Binding IsSuggested, Converter={StaticResource BoolToVisible}}"/>
+                                                                            <TextBlock Text="{Binding Effect}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
+                                                                            <TextBlock Text="{Binding About}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                                                       Visibility="{Binding About, Converter={StaticResource StringToVisible}}"/>
+                                                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                                            <TextBlock Text="{Binding Slot}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                                                                            <TextBlock Text="{Binding Why}" FontSize="12" TextWrapping="Wrap"
+                                                                                       Visibility="{Binding Why, Converter={StaticResource StringToVisible}}"/>
+                                                                            <TextBlock Text="{Binding Where}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                                                                            <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                                                                                       Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
+                                                                        </StackPanel>
+                                                                    </Button>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </DockPanel>
+                                            <DockPanel Visibility="{Binding ShowPlanChanges, Converter={StaticResource BoolToVisible}}">
+                                                <TextBlock DockPanel.Dock="Top" Text="{Binding PlanSummary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                                <Button DockPanel.Dock="Bottom" Content="Copy list" HorizontalAlignment="Left" Margin="0,8,0,0" Click="PlanCopy_Click"
+                                                        Visibility="{Binding HasPlanChanges, Converter={StaticResource BoolToVisible}}"/>
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                                    <StackPanel>
+                                                        <Border Margin="0,4,0,4" Padding="10,8" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource WarningBrush}"
+                                                                Visibility="{Binding HasPlanChecks, Converter={StaticResource BoolToVisible}}">
+                                                            <StackPanel>
+                                                                <TextBlock Text="Check these first" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="They may be available. Look inside the key ring item before you remove anything." FontSize="12" TextWrapping="Wrap"/>
+                                                                <ItemsControl ItemsSource="{Binding PlanChecks}" Focusable="False">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ItemsControl ItemsSource="{Binding PlanChanges}" Focusable="False" AutomationProperties.Name="Planned changes">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate DataType="{x:Type models:PlanItemRow}">
+                                                                    <Border Padding="0,8" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+                                                                        <StackPanel>
+                                                                            <TextBlock TextWrapping="Wrap">
+                                                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                                                <Run Text="{Binding Slot, Mode=OneWay}" Foreground="{DynamicResource MutedBrush}"/>
+                                                                            </TextBlock>
+                                                                            <ItemsControl ItemsSource="{Binding Steps}" Focusable="False">
+                                                                                <ItemsControl.ItemTemplate>
+                                                                                    <DataTemplate DataType="{x:Type models:PlanStepRow}">
+                                                                                        <CheckBox IsChecked="{Binding IsDone}" Margin="0,6,0,0" AutomationProperties.Name="{Binding Text}">
+                                                                                            <StackPanel>
+                                                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                                                                                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                                                           Visibility="{Binding Detail, Converter={StaticResource StringToVisible}}"/>
+                                                                                                <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                                                                                                           Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
+                                                                                            </StackPanel>
+                                                                                        </CheckBox>
+                                                                                    </DataTemplate>
+                                                                                </ItemsControl.ItemTemplate>
+                                                                            </ItemsControl>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </ScrollViewer>
+                                            </DockPanel>
+                                        </Grid>
                                     </DockPanel>
                                 </Border>
                                 <Grid>
                                     <DockPanel Visibility="{Binding ShowWornGear, Converter={StaticResource BoolToVisible}}">
                                         <TextBlock DockPanel.Dock="Top" Text="{Binding GearWarning}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,0,8"
                                                    Visibility="{Binding GearWarning, Converter={StaticResource StringToVisible}}"/>
-                                        <TextBlock DockPanel.Dock="Top" Text="{Binding GearNote}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="2,0,0,6"
-                                                   Visibility="{Binding GearNote, Converter={StaticResource StringToVisible}}"/>
-                                        <DataGrid ItemsSource="{Binding WornGear}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                                                  CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" AutomationProperties.Name="Worn gear"
-                                                  VirtualizingPanel.ScrollUnit="Pixel">
+                                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="Reset plan" Margin="0,0,8,0" Click="PlanReset_Click" IsEnabled="{Binding HasPlanChanges}"
+                                                        ToolTip="Go back to the gear as exported. Undo brings the plan back." ToolTipService.ShowOnDisabled="True"/>
+                                                <Button Style="{StaticResource AccentButton}" Content="Use suggested focuses" Click="PlanSuggested_Click" IsEnabled="{Binding CanUseSuggested}"
+                                                        ToolTip="Plans the best focus for each item. It uses the highest rank that fits, then ranks by the spells in this loadout's in-use sets."
+                                                        ToolTipService.ShowOnDisabled="True"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding GearNote}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="2,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                        <DataGrid x:Name="WornGearGrid" ItemsSource="{Binding WornGear}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                                  CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" SelectionUnit="Cell" AutomationProperties.Name="Worn gear"
+                                                  VirtualizingPanel.ScrollUnit="Pixel" SelectedCellsChanged="WornGear_SelectedCellsChanged" MouseLeftButtonUp="WornGear_MouseLeftButtonUp"
+                                                  PreviewKeyDown="WornGear_PreviewKeyDown">
                                             <DataGrid.Resources>
                                                 <DataTemplate DataType="{x:Type models:SocketCell}">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsFilled}" Value="True">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-                                                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                        <TextBlock Text="{Binding Effect}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
-                                                                   Visibility="{Binding Effect, Converter={StaticResource StringToVisible}}"/>
-                                                        <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
-                                                                   Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
-                                                    </StackPanel>
+                                                    <Border Padding="6,3" CornerRadius="4" BorderThickness="1" MinHeight="40">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasChoices}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsPlanned}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource CopyBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                                        <Setter Property="Background" Value="{DynamicResource SelectionBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding HasChoices}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsFilled}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding Effect}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                       Visibility="{Binding Effect, Converter={StaticResource StringToVisible}}"/>
+                                                            <TextBlock Text="{Binding About}" FontSize="12" TextWrapping="Wrap"
+                                                                       Visibility="{Binding About, Converter={StaticResource StringToVisible}}"/>
+                                                            <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                                                                       Visibility="{Binding Note, Converter={StaticResource StringToVisible}}"/>
+                                                            <TextBlock Text="{Binding Planned}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource CopyBrush}" TextWrapping="Wrap"
+                                                                       Visibility="{Binding Planned, Converter={StaticResource StringToVisible}}"/>
+                                                        </StackPanel>
+                                                    </Border>
                                                 </DataTemplate>
                                             </DataGrid.Resources>
-                                            <DataGrid.RowStyle>
-                                                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                            <DataGrid.CellStyle>
+                                                <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                                    <Setter Property="Padding" Value="3"/>
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource SelectionBrush}"/>
-                                                        </DataTrigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                            <Setter Property="Padding" Value="2"/>
+                                                        </Trigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </DataGrid.RowStyle>
+                                            </DataGrid.CellStyle>
                                             <DataGrid.Columns>
                                                 <DataGridTemplateColumn Header="Item" Width="1.2*">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
-                                                            <StackPanel>
+                                                            <StackPanel Margin="6,3">
                                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                                                 <TextBlock Text="{Binding Slot}" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
                                                             </StackPanel>
                                                         </DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="Focus" Width="1.2*">
+                                                <DataGridTemplateColumn Header="Focus" SortMemberPath="Focus" Width="1.2*">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate><ContentPresenter Content="{Binding Focus}"/></DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="Click" Width="*">
+                                                <DataGridTemplateColumn Header="Click" SortMemberPath="Click" Width="*">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate><ContentPresenter Content="{Binding Click}"/></DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="Worn" Width="*">
+                                                <DataGridTemplateColumn Header="Worn" SortMemberPath="Worn" Width="*">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate><ContentPresenter Content="{Binding Worn}"/></DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="Proc" Width="*">
+                                                <DataGridTemplateColumn Header="Proc" SortMemberPath="Proc" Width="*">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate><ContentPresenter Content="{Binding Proc}"/></DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
@@ -1825,11 +1966,14 @@
                                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,2">
                                             <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,8,6"/>
                                             <TextBox Width="200" Margin="0,0,16,6" VerticalAlignment="Center" AutomationProperties.Name="Find an exaltation"
-                                                     ToolTip="Search by name, effect or location."
+                                                     ToolTip="Search by name, effect, what it does or location."
                                                      Text="{Binding ExaltationSearch, UpdateSourceTrigger=PropertyChanged}"/>
                                             <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,6"/>
                                             <ComboBox Width="110" Margin="0,0,16,6" VerticalAlignment="Center" AutomationProperties.Name="Exaltation type"
                                                       ItemsSource="{Binding ExaltationTypes}" SelectedItem="{Binding ExaltationType}"/>
+                                            <TextBlock Text="Slot" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                                            <ComboBox Width="120" Margin="0,0,16,6" VerticalAlignment="Center" AutomationProperties.Name="Exaltation slot"
+                                                      ItemsSource="{Binding ExaltationSlots}" SelectedItem="{Binding ExaltationSlot}"/>
                                             <CheckBox Content="Fits this loadout" Margin="0,0,16,6" VerticalAlignment="Center" IsChecked="{Binding ExaltationFitsOnly}"
                                                       ToolTip="Checks the classes and slots of this loadout's worn gear. If its gear isn't saved yet, only the loadout's classes are checked."/>
                                             <CheckBox Content="Include &quot;may be available&quot;" Margin="0,0,16,6" VerticalAlignment="Center" IsChecked="{Binding IncludeMayBeAvailable}"/>
@@ -1848,8 +1992,18 @@
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="Exaltation" Binding="{Binding Name}" Width="1.3*" FontWeight="SemiBold" ElementStyle="{StaticResource WrappedCell}"/>
                                                 <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="80" ElementStyle="{StaticResource WrappedCell}"/>
-                                                <DataGridTextColumn Header="Effect" Binding="{Binding Effect}" Width="1.2*" ElementStyle="{StaticResource WrappedCell}"/>
-                                                <DataGridTextColumn Header="Slot" Binding="{Binding Slot}" Width="0.8*" ElementStyle="{StaticResource WrappedCell}"/>
+                                                <DataGridTemplateColumn Header="Effect" Width="2.4*" SortMemberPath="Effect">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Effect}" TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding About}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                           Visibility="{Binding About, Converter={StaticResource StringToVisible}}"/>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="Slot" Binding="{Binding Slot}" Width="0.8*" MinWidth="90" ElementStyle="{StaticResource WrappedCell}"/>
                                                 <DataGridTextColumn Header="Classes" Binding="{Binding Classes}" Width="*" ElementStyle="{StaticResource WrappedCell}"/>
                                                 <DataGridTemplateColumn Header="Where" Width="1.3*" SortMemberPath="Where">
                                                     <DataGridTemplateColumn.CellTemplate>

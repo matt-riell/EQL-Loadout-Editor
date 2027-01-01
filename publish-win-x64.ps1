@@ -34,7 +34,12 @@
 # comparison has run, when a new publish is the hash you want later builds to match.
 # Without it, expected_hash.txt is never written. Signing and rebuild checks run without it.
 #
-# Tests run first, in Release. A failure stops the script before the previous publish
+# The item data in src\EqlLoadouts.Core\Data\items.tsv is refreshed from EQL Wiki first, by
+# tools\update-item-data.ps1. It asks for an API key and never saves it. If the refresh fails, the
+# script stops. New item data changes the exe, so its hash changes too. To rebuild a commit as it is
+# and compare hashes, pass -SkipItemRefresh or set EQL_SKIP_ITEM_REFRESH=1. The signing scripts set it.
+#
+# Tests run first after that, in Release. A failure stops the script before the previous publish
 # folder is removed.
 #
 # Equivalent commands, from the repository root. This script runs the tests, then publish,
@@ -45,7 +50,8 @@
 [CmdletBinding()]
 param(
     [string] $Output,
-    [switch] $UpdateExpectedHash
+    [switch] $UpdateExpectedHash,
+    [switch] $SkipItemRefresh
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,6 +100,12 @@ if ($sdk -ne $requiredSdk) {
 }
 Write-Host "SDK: $sdk"
 Write-Host "Version: $version"
+if ($SkipItemRefresh -or $env:EQL_SKIP_ITEM_REFRESH -eq '1') {
+    Write-Host "Item data: not refreshed."
+} else {
+    Write-Host "Refreshing item data..."
+    & (Join-Path $root 'tools\update-item-data.ps1')
+}
 Write-Host "Running tests..."
 & dotnet test $tests -c Release --nologo
 if ($LASTEXITCODE -ne 0) {

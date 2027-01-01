@@ -28,6 +28,9 @@ public sealed class ItemInfo
 
     public required IReadOnlyList<ItemEffect> Effects { get; init; }
 
+    public bool IsShield { get; init; }
+
+    // Sort: the order of CharacterClasses.Codes, not A to Z, because each class's bit in Classes is its place in that list.
     public string ClassText => Classes switch
     {
         0 => "Unknown",
@@ -35,7 +38,20 @@ public sealed class ItemInfo
         _ => string.Join(" ", Enumerable.Range(0, CharacterClasses.Count).Where(index => (Classes & (1 << index)) != 0).Select(index => CharacterClasses.Codes[index])),
     };
 
-    public string SlotText => string.Join(", ", Slots.Select(slot => slot[..1] + slot[1..].ToLowerInvariant()));
+    public string SlotText => string.Join(", ", Slots.Order(StringComparer.OrdinalIgnoreCase).Select(slot => slot[..1] + slot[1..].ToLowerInvariant()));
+
+    /// <summary>
+    /// What the item's effects do, or only the one for a kind of socket. With several, each starts with its name.
+    /// Empty when the spell file doesn't know the effect.
+    /// </summary>
+    public string About(SpellCatalog spells, int casterLevel, SocketKind? kind = null)
+    {
+        var known = Effects.Where(effect => kind is null || effect.Kind == kind)
+            .Select(effect => (effect.Name, Text: spells.TryGetByName(effect.Name, out var spell)
+                ? SpellPresentation.Brief(spell, spells, casterLevel, alwaysOn: effect.Kind is SocketKind.Worn or SocketKind.Focus) : string.Empty))
+            .Where(effect => effect.Text.Length > 0).ToList();
+        return string.Join("\n", known.Select(effect => known.Count > 1 ? $"{effect.Name}: {effect.Text}" : effect.Text));
+    }
 
     public static int Mask(IEnumerable<int> classes)
         => classes.Where(index => index is >= 0 and < CharacterClasses.Count).Aggregate(0, (mask, index) => mask | (1 << index));
@@ -90,6 +106,7 @@ public sealed class ItemCatalog
                 Slots = columns[1].Split(' ', StringSplitOptions.RemoveEmptyEntries),
                 Classes = classes.Contains("ALL") ? ItemInfo.AllClasses : ItemInfo.Mask(classes.Select(CharacterClasses.IndexOf)),
                 Effects = effects,
+                IsShield = columns.Length > 4 && columns[4] == "Shield",
             });
         }
 
